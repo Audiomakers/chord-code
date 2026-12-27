@@ -32,6 +32,10 @@ const TimbrePatch& timbrePatch(ccp::Timbre t) {
         { "synthwave_poly",    -1.0f, fx(0.35f, 2.8f, 0.6f, 0.18f, 9000, 40, 0, 0, 0, 0.4f, 20, 0.75f, 0.4f) },
         { "supersaw_big",      2.1f, fx(0.35f, 3.0f, 0.1f, 0.2f, 12000, 80, 0, 0, 0, 0.35f, 20, 0.75f, 0.4f) },
         { "saw_stab_fat",      6.3f, fx(0.28f, 2.0f, 0.1f, 0.25f, 12000, 80, 0.1f, 0, 0, 0.4f, 10, 0.75f, 0.4f) },
+        { "clav_funk",         4.0f, fx(0.18f, 1.2f, 0.2f, 0.12f, 9000, 60, 0.15f) },
+        { "bell_keys",         4.5f, fx(0.3f, 2.4f, 0.25f, 0.1f, 11000) },
+        { "piano_house",       1.5f, fx(0.22f, 1.6f, 0.15f, 0.12f, 11000, 60) },
+        { "supersaw_edm",      0.0f, fx(0.38f, 3.2f, 0.15f, 0.22f, 13000, 90, 0, 0, 0, 0.3f, 20, 0.75f, 0.4f) },
     };
     static_assert(std::size(table) == (size_t) ccp::Timbre::count, "one patch per timbre");
     return table[(size_t) juce::jlimit(0, (int) ccp::Timbre::count - 1, (int) t)];

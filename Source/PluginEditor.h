@@ -7,6 +7,7 @@
 #include "License.h"
 #include "ModalPanels.h"
 #include "AMUI.h"
+#include "FxPage.h"
 
 // Chord Code 2.0 window (layout v3): header with the context chips, the loop editor (chord lane + piano
 // roll + transport), the chord inspector, five stepped knobs, the action panel and, at the bottom, the
@@ -192,6 +193,8 @@ public:
     ~ChordCodeProEditor() override;
     void paint(juce::Graphics&) override;
     void resized() override;
+    bool keyPressed(const juce::KeyPress&) override;   // ESPAÇO: play / stop
+    void showFxPage(bool);
 
 private:
     void timerCallback() override;
@@ -243,8 +246,13 @@ private:
                      stopButton { ccui::FlatButton::Style::icon, AMUI::Icon::stop },
                      previewButton { ccui::FlatButton::Style::icon, AMUI::Icon::wav };
     ccui::OverviewTrack overview;
-    juce::Slider volume;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> volumeAttachment;
+    ccui::MasterKnob masterKnob;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> masterAttachment;
+    // pages: ACORDES | FX
+    ccui::Segmented pageTabs;
+    FxPage fxPage { pro };
+    bool fxShown {};
+    void layoutTransport();
 
     // inspector
     ccui::Segmented formControl, inversionControl, octaveControl;

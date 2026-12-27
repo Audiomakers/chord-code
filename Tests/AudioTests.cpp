@@ -128,6 +128,7 @@ int main(int argc, char** argv) {
                     for (const auto m : out) { const auto& msg = m.getMessage(); if (msg.isNoteOn()) ++balance[(size_t) msg.getNoteNumber()]; else if (msg.isNoteOff()) balance[(size_t) msg.getNoteNumber()] = 0; }
                 }
             };
+            processor.applyFxPreset(4);   // reverb, delay and chorus on: still silent without play
             run(200);
             require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "Sound without play");
             for (int t = 0; t < (int) ccp::Timbre::count; ++t) { choice(processor, "timbre", t); run(3); require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "Changing the timbre made sound"); }
@@ -140,6 +141,28 @@ int main(int argc, char** argv) {
             for (int n = 0; n < 128; ++n) require(balance[(size_t) n] == 0, "A note was left on after STOP");
             run(400);
             require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "Sound came back after STOP");
+        }
+        // Transport: cue from a chord, STOP returns to the cue, STOP again returns to the start.
+        {
+            ChordCodeProProcessor processor;
+            processor.prepareToPlay(48000, blockSize);
+            auto run = [&](int blocks) { for (int block = 0; block < blocks; ++block) { juce::MidiBuffer none; processor.processBlock(audio, none); } };
+            processor.generate(); run(2);
+            processor.cueTo(8.0); run(2);
+            require(std::abs(processor.playPosition() - 8.0) < 1.0e-6, "Cue did not move the cursor");
+            require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "Cue made sound while stopped");
+            processor.togglePlay(); run(1);
+            require(processor.isSequencePlaying() && std::abs(processor.playPosition() - 8.0) < 0.1, "Play did not start at the cue");
+            run(200);
+            require(processor.playPosition() > 8.1, "Playhead did not move");
+            processor.cueTo(2.0); run(1);
+            require(std::abs(processor.playPosition() - 2.0) < 0.1, "Clicking a chord while playing did not jump");
+            run(100);
+            processor.stopButton(); run(2);
+            require(! processor.isSequencePlaying() && std::abs(processor.playPosition() - 2.0) < 1.0e-6, "STOP did not return to where play started");
+            require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "STOP left the FX tail");
+            processor.stopButton(); run(1);
+            require(processor.playPosition() == 0.0, "Second STOP did not return to the start");
         }
         ChordCodeProProcessor processor;
         processor.prepareToPlay(48000, blockSize);
@@ -364,6 +387,12 @@ int main(int argc, char** argv) {
                 for (int block = 0; block < (int) (9.3 * 60.0 / 92.0 * 48000 / blockSize); ++block) show.processBlock(audio, midi);
                 auto ed = std::unique_ptr<juce::AudioProcessorEditor>(show.createEditor());
                 save(*ed, name);
+                if (style == ccp::Style::rnb) {   // the FX page with a preset
+                    show.applyFxPreset(1);
+                    for (int block = 0; block < 40; ++block) show.processBlock(audio, midi);
+                    if (auto* proEditor = dynamic_cast<ChordCodeProEditor*>(ed.get())) { proEditor->showFxPage(true); save(*ed, "interface-fx.png"); }
+                    require(audio.getMagnitude(0, blockSize) > 1.0e-4f, "FX preset silenced the loop");
+                }
             }
             auto editor = std::unique_ptr<juce::AudioProcessorEditor>(processor.createEditor());
             save(*editor, "interface.png");

@@ -675,6 +675,6 @@ const char* moodName(Mood x){static const char*n[]{"PADRÃO","MELANCÓLICO","EMO
 const char* complexityName(Complexity x){static const char*n[]{"SIMPLES","COLORIDO","RICO","SOFISTICADO","AUTOMÁTICO"};return n[(int)x];}
 const char* tensionName(Tension x){static const char*n[]{"AUTOMÁTICA","LEVE","MÉDIA","ALTA","NENHUMA"};return n[(int)x];}
 const char* voicingName(Voicing x){static const char*n[]{"PADRÃO","FECHADO","ABERTO","INVERTER","DROP 2","SPREAD"};return n[(int)x];}
-const char* timbreName(Timbre x){static const char*n[]{"PIANO","PIANO CINEMA","PIANO LO-FI","RHODES","RHODES SUITCASE","WURLITZER","PIANO FM 80s","VIBRAFONE","ÓRGÃO HOUSE","PAD QUENTE","CORDAS","STAB DEEP","CORDAS DRILL","PAD ESCURO","PAD JUNO","PAD DARK TRAP","SYNTHWAVE","SUPERSAW","SAW STAB"};return n[(int)x];}
+const char* timbreName(Timbre x){static const char*n[]{"PIANO","PIANO CINEMA","PIANO LO-FI","RHODES","RHODES SUITCASE","WURLITZER","PIANO FM 80s","VIBRAFONE","ÓRGÃO HOUSE","PAD QUENTE","CORDAS","STAB DEEP","CORDAS DRILL","PAD ESCURO","PAD JUNO","PAD DARK TRAP","SYNTHWAVE","SUPERSAW","SAW STAB","CLAV","BELL KEYS","PIANO HOUSE","SUPERSAW EDM"};return n[(int)x];}
 const char* functionName(Function f){static const char*n[]{"TÔNICA","SUBDOMINANTE","DOMINANTE"};return n[(int)f];}
 }

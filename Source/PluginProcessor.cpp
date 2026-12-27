@@ -55,6 +55,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordCodeProProcessor::layou
         juce::StringArray { "TUDO", "ACORDES", "BAIXO" }, 0));
     p.push_back(std::make_unique<juce::AudioParameterBool>("midiOut", "MIDI Out", true));
     p.push_back(std::make_unique<juce::AudioParameterBool>("previewOn", utf("Som de prévia"), true));
+    // FX page and MASTER (27/12)
+    const FxSettings dry;
+    for (const auto& f : fxParams()) {
+        const auto name = juce::String::fromUTF8(f.name);
+        if (f.choices != nullptr && juce::String(f.choices) == "") p.push_back(std::make_unique<juce::AudioParameterBool>(f.id, name, false));
+        else if (f.choices != nullptr && juce::String(f.choices) == "*") {
+            juce::StringArray names;
+            for (const auto& preset : FxChain::presets()) names.add(juce::String::fromUTF8(preset.name));
+            p.push_back(std::make_unique<juce::AudioParameterChoice>(f.id, name, names, 0));
+        } else if (f.choices != nullptr) {
+            p.push_back(std::make_unique<juce::AudioParameterChoice>(f.id, name, juce::StringArray::fromTokens(juce::String::fromUTF8(f.choices), "|", ""), (int) (dry.*(f.field))));
+        } else {
+            juce::NormalisableRange<float> range(f.min, f.max);
+            if (f.centre > f.min && f.centre < f.max) range.setSkewForCentre(f.centre);
+            const float def = f.field != nullptr ? dry.*(f.field) : 0.0f;
+            p.push_back(std::make_unique<juce::AudioParameterFloat>(f.id, name, range, juce::jlimit(f.min, f.max, def)));
+        }
+    }
     return { p.begin(), p.end() };
 }
 
@@ -120,7 +138,9 @@ void ChordCodeProProcessor::prepareToPlay(double sampleRate, int maximumBlockSiz
     sr = sampleRate > 1.0 ? sampleRate : 44100.0;
     synth.prepare(sr, maximumBlockSize);
     drums.prepare(sr);
-    outputGain = *apvts.getRawParameterValue("previewGain") * *apvts.getRawParameterValue("velocity") / 100.0f;
+    fx.prepare(sr, maximumBlockSize);
+    masterGain = juce::Decibels::decibelsToGain((float) *apvts.getRawParameterValue("master"), -60.0f);
+    outputGain = *apvts.getRawParameterValue("previewGain");
     soundingCount = 0;
     sequenceRunning = false;
     command.store(0);
@@ -463,12 +483,29 @@ double ChordCodeProProcessor::hostBpm() const {
     return (double) *apvts.getRawParameterValue("manualBpm");
 }
 
+FxSettings ChordCodeProProcessor::fxSettings() const {
+    FxSettings s;
+    for (const auto& f : fxParams())
+        if (f.field != nullptr) s.*(f.field) = *apvts.getRawParameterValue(f.id);
+    return s;
+}
+
+void ChordCodeProProcessor::applyFxPreset(int index) {
+    const auto& list = FxChain::presets();
+    index = juce::jlimit(0, (int) list.size() - 1, index);
+    const auto& s = list[(size_t) index].settings;
+    for (const auto& f : fxParams())
+        if (f.field != nullptr)
+            if (auto* parameter = apvts.getParameter(f.id)) parameter->setValueNotifyingHost(parameter->convertTo0to1(s.*(f.field)));
+    setChoice("fxPreset", index);
+}
+
 void ChordCodeProProcessor::setPreviewTimbreIfNeeded() {
     const int t = (int) *apvts.getRawParameterValue("timbre");
     if (t != currentTimbre) {
         synth.setTimbre((ccp::Timbre) t);
         // stopped: nothing may ring on with the new sound
-        if (!sequenceRunning.load() && !hostPlaying.load() && !auditioning) synth.panic();
+        if (!sequenceRunning.load() && !hostPlaying.load() && !auditioning) { synth.panic(); fx.reset(); }
         currentTimbre = t;
     }
 }
@@ -564,7 +601,11 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
 
     bool hardStop = false;   // STOP: silent within a few milliseconds, tails included
     if (cmd == -1) { sequenceRunning = false; auditioning = false; releaseAll(events, 0); releaseSamples = 0; active.store(-1); hardStop = true; }
-    if (cmd == 1) { releaseAll(events, 0); sequenceRunning = true; internalBeat = 0.0; auditioning = false; }
+    if (cmd == 1 || cmd == 4) {   // 1 play from the cue, 4 jump while playing
+        releaseAll(events, 0); sequenceRunning = true; auditioning = false;
+        const double L0 = juce::jmax(1.0, ccp::loopBeats(p));
+        internalBeat = std::fmod(juce::jmax(0.0, cmd == 1 ? cueBeat.load() : jumpBeat.load()), L0);
+    }
     if (cmd == 2 || cmd == 3) {
         // one chord on its own (a block in the lane, or an alternative in TROCAR POR)
         sequenceRunning = false;
@@ -661,10 +702,11 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
         synth.render(b, offs);
         b.clear();
     }
-    const float volume = juce::jlimit(0.0f, 1.0f, *apvts.getRawParameterValue("velocity") / 100.0f);
-    const float targetGain = *apvts.getRawParameterValue("previewGain") * volume;
+    // the level is set by MASTER; VOLUME (velocity) only sets the MIDI velocity now
+    const float targetGain = *apvts.getRawParameterValue("previewGain");
     b.applyGainRamp(0, numSamples, outputGain, targetGain);
     outputGain = targetGain;
+    fx.process(b, 0, numSamples, fxSettings(), bpm);
     const float beatGain = *apvts.getRawParameterValue("previewGain") * 0.4f;
     if (beatSegmentCount == 0)
         drums.render(b, 0, numSamples, 0, bpm, false, beatGain);
@@ -678,6 +720,14 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
         if (numSamples > fade) b.clear(fade, numSamples - fade);
         synth.panic();
         drums.stop();
+        fx.reset();
+    }
+    const float master = juce::Decibels::decibelsToGain((float) *apvts.getRawParameterValue("master"), -60.0f);
+    b.applyGainRamp(0, numSamples, masterGain, master);
+    masterGain = master;
+    for (int c = 0; c < juce::jmin(2, b.getNumChannels()); ++c) {
+        const float peak = b.getMagnitude(c, 0, numSamples);
+        meter[c].store(juce::jmax(peak, meter[c].load() * 0.82f));
     }
 }
 
@@ -696,6 +746,9 @@ bool ChordCodeProProcessor::renderWav(juce::MemoryBlock& destination) {
     offline.prepare(rate, blockSize);
     offline.setTimbre((ccp::Timbre) (int) *apvts.getRawParameterValue("timbre"));
     offline.setTempo(options.bpm);
+    FxChain offlineFx;
+    offlineFx.prepare(rate, blockSize);
+    const auto fxNow = fxSettings();
     juce::AudioBuffer<float> result(2, (int) loop), chunk(2, blockSize);
     result.clear();
     for (int64_t at = 0; at < loop * 2; at += blockSize) {
@@ -711,6 +764,8 @@ bool ChordCodeProProcessor::renderWav(juce::MemoryBlock& destination) {
         chunk.setSize(2, count, false, false, true);
         chunk.clear();
         offline.render(chunk, events);
+        chunk.applyGain(*apvts.getRawParameterValue("previewGain"));
+        offlineFx.process(chunk, 0, count, fxNow, options.bpm);
         const int64_t from = juce::jmax(at, loop);
         if (at + count > loop)
             for (int c = 0; c < 2; ++c)
@@ -731,8 +786,21 @@ bool ChordCodeProProcessor::renderWav(juce::MemoryBlock& destination) {
     return written && destination.getSize() > 44;
 }
 
-void ChordCodeProProcessor::playSequence() { command.store(1); }
+void ChordCodeProProcessor::playSequence() {
+    const double L = ccp::loopBeats(getProgression());
+    if (cueBeat.load() >= L) cueBeat.store(0.0);
+    command.store(1);
+}
+// STOP of the space bar / play button: back to where this play started (the cue stays).
 void ChordCodeProProcessor::stopPreview() { sequenceRunning = false; command.store(-1); }
+void ChordCodeProProcessor::stopButton() {
+    if (sequenceRunning.load()) stopPreview();   // back to where it started
+    else { cueBeat.store(0.0); command.store(-1); }   // already stopped: back to the start
+}
+void ChordCodeProProcessor::cueTo(double beat) {
+    cueBeat.store(juce::jmax(0.0, beat));
+    if (sequenceRunning.load()) { jumpBeat.store(cueBeat.load()); command.store(4); }
+}
 void ChordCodeProProcessor::audition(int i) { auditionIndex.store(juce::jlimit(0, ccp::maxChords - 1, i)); command.store(2); }
 
 // ---- sessions -------------------------------------------------------------------------------

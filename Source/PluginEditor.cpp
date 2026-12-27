@@ -785,30 +785,43 @@ ChordCodeProEditor::ChordCodeProEditor(ChordCodeProProcessor& p) : AudioProcesso
     for (auto* c : { &barsControl, &layerControl }) content.addAndMakeVisible(*c);
 
     content.addAndMakeVisible(roll);
-    roll.onSelect = [this](int i) { select(i); };   // sound only with play (or OUVIR in the menu)
+    roll.onSelect = [this](int i) {   // the cue moves to the chord; a loop that is playing jumps there
+        select(i);
+        const auto p = pro.getProgression();
+        if (i >= 0 && i < p.chordCount) pro.cueTo(p.chords[(size_t) i].start);
+        grabKeyboardFocus();
+    };
     roll.onRegenerate = [this](int i) { pro.regenerateChord(i); refresh(); };
     roll.onLock = [this](int i) { pro.toggleLock(i); refresh(); };
     roll.onMenu = [this](int i) { select(i); showBlockMenu(i); };
     roll.onMoveBoundary = [this](int i, double beat) { pro.moveBoundary(i, beat); refresh(); };
     roll.onSetNotes = [this](int i, std::vector<int> notes) { pro.setChordNotes(i, std::move(notes)); refresh(); };
 
-    playButton.setTooltip(utf("Play / pause do loop. Com SYNC ligado e a DAW tocando, quem manda é a DAW."));
-    stopButton.setTooltip(utf("Para o loop e volta para o começo."));
+    playButton.setTooltip(utf("PLAY / STOP (ou ESPAÇO): toca a partir do acorde escolhido. Com SYNC ligado e a DAW tocando, quem manda é a DAW."));
+    stopButton.setTooltip(utf("STOP: tocando, para e volta para onde o play começou. Já parado, volta para o começo do loop."));
     previewButton.setTooltip(utf("Som de prévia: liga ou desliga o som do próprio Chord Code. Desligado, só o MIDI OUT toca (pelo instrumento da sua DAW)."));
-    playButton.onClick = [this] { pro.togglePlay(); };
-    stopButton.onClick = [this] { pro.stopPreview(); };
+    playButton.onClick = [this] { pro.togglePlay(); grabKeyboardFocus(); };
+    stopButton.onClick = [this] { pro.stopButton(); grabKeyboardFocus(); };
     previewButton.onClick = [this] { setParam("previewOn", param("previewOn") ? 0 : 1); refresh(); };
     for (auto* b : { &playButton, &stopButton, &previewButton }) { b->setMouseCursor(juce::MouseCursor::PointingHandCursor); content.addAndMakeVisible(*b); }
     overview.setTooltip(utf("O loop inteiro: cada bloco é um acorde, na cor da função dele (laranja tônica, areia subdominante, rosa dominante). Clique para escolher um acorde."));
     overview.onSelect = [this](int i) { select(i); };
     content.addAndMakeVisible(overview);
 
-    volume.setSliderStyle(juce::Slider::LinearHorizontal);
-    volume.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    volume.setRange(0, 100, 1);
-    volume.setTooltip(utf("Volume: força das notas no MIDI e volume do som de prévia."));
-    content.addAndMakeVisible(volume);
-    volumeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.apvts, "velocity", volume);
+    masterKnob.setTooltip(utf("MASTER: o volume final do Chord Code, depois dos efeitos. Duplo clique volta para 0 dB. O medidor mostra o pico de cada lado."));
+    masterKnob.level = [this](int ch) { return pro.meterLevel(ch); };
+    content.addAndMakeVisible(masterKnob);
+    masterAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(p.apvts, "master", masterKnob);
+    masterKnob.setDoubleClickReturnValue(true, 0.0);
+
+    // ---- pages
+    pageTabs.items = { "ACORDES", "FX" };
+    pageTabs.itemHelp = { utf("ACORDES: o loop, o piano roll e os knobs de geração."), utf("FX: filtro, saturação, compressor, estéreo, delay e reverb, com presets prontos.") };
+    pageTabs.selected = 0;
+    pageTabs.onSelect = [this](int i) { showFxPage(i == 1); };
+    pageTabs.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    content.addAndMakeVisible(pageTabs);
+    content.addChildComponent(fxPage);
 
     // ---- inspector
     formControl.items = { "Fechado", "Aberto", "Drop 2", "Spread" };
@@ -1003,6 +1016,11 @@ void ChordCodeProEditor::showBlockMenu(int i) {
     });
 }
 
+bool ChordCodeProEditor::keyPressed(const juce::KeyPress& key) {
+    if (key == juce::KeyPress::spaceKey) { pro.togglePlay(); return true; }
+    return false;
+}
+
 void ChordCodeProEditor::select(int i) {
     const auto p = pro.getProgression();
     selected = juce::jlimit(0, juce::jmax(0, p.chordCount - 1), i);
@@ -1088,14 +1106,20 @@ void ChordCodeProEditor::paint(juce::Graphics& g) {
     g.fillRect(0.0f, 68.0f, full.getWidth(), 1.0f);
 
     // logo
-    auto mark = juce::Rectangle<float>(24.0f, 21.0f, 26.0f, 26.0f);
+    auto mark = juce::Rectangle<float>(24.0f, 19.0f, 30.0f, 30.0f);
     g.setGradientFill(accentGradient(mark));
-    g.fillRoundedRectangle(mark, 7.0f);
+    g.fillRoundedRectangle(mark, 8.0f);
+    {   // the Chord Code mark: four bars (Assets/Brand/chord-code-pro-icon.svg, 38 x 38)
+        const float u = mark.getWidth() / 38.0f;
+        g.setColour(juce::Colour(0xff160904));
+        const float bars[][3] { { 8.0f, 14.0f, 10.0f }, { 14.5f, 9.0f, 20.0f }, { 21.0f, 12.0f, 14.0f }, { 27.5f, 7.0f, 24.0f } };
+        for (const auto& b : bars) g.fillRoundedRectangle(mark.getX() + b[0] * u, mark.getY() + b[1] * u, 3.5f * u, b[2] * u, 1.75f * u);
+    }
     const auto logoFont = font(22.0f, true);
     g.setFont(logoFont);
     g.setColour(juce::Colour(textPrimary));
-    g.drawText("CHORD", 62, 14, 120, 40, juce::Justification::centredLeft);
-    const int codeX = 62 + juce::GlyphArrangement::getStringWidthInt(logoFont, "CHORD") + 7;
+    g.drawText("CHORD", 66, 14, 120, 40, juce::Justification::centredLeft);
+    const int codeX = 66 + juce::GlyphArrangement::getStringWidthInt(logoFont, "CHORD") + 7;
     g.setColour(juce::Colour(orangeBrand));
     g.drawText("CODE", codeX, 14, 120, 40, juce::Justification::centredLeft);
 
@@ -1185,8 +1209,10 @@ void ChordCodeProEditor::resized() {
     content.setTransform(juce::AffineTransform::scale(uiScale()));
 
     // header
-    int cx = 250;
-    for (auto* chip : { &keyChip, &scaleChip, &styleChip, &moodChip }) { chip->setBounds(cx, 14, 178, 40); cx += 188; }
+    pageTabs.setBounds(226, 14, 176, 40);
+    int cx = 414;
+    for (auto* chip : { &keyChip, &scaleChip, &styleChip, &moodChip }) { chip->setBounds(cx, 14, 156, 40); cx += 164; }
+    fxPage.setBounds(0, 68, designWidth, helpArea.getY() - 68);
     int rx = 1576 - 40;
     settingsButton.setBounds(rx, 14, 40, 40); rx -= 8 + 122;
     midiOutPill.setBounds(rx, 14, 122, 40); rx -= 8 + 168;
@@ -1200,13 +1226,7 @@ void ChordCodeProEditor::resized() {
     layerControl.setBounds(e.getRight() - 26 - 270, e.getY() + 18, 270, 38);
     barsControl.setBounds(layerControl.getX() - 12 - 150, e.getY() + 18, 150, 38);
     roll.setBounds(e.getX() + 26, e.getY() + 70, e.getWidth() - 52, 430);
-    const int ty = e.getY() + 524;
-    playButton.setBounds(e.getX() + 20, ty - 2, 64, 64);
-    stopButton.setBounds(e.getX() + 96, ty + 10, 40, 40);
-    previewButton.setBounds(e.getX() + 144, ty + 10, 40, 40);
-    // the position text sits after the buttons (painted)
-    overview.setBounds(e.getX() + 26 + 168 + 110, ty + 10, e.getWidth() - 52 - 168 - 110 - 300, 40);
-    volume.setBounds(e.getRight() - 26 - 160, ty + 10, 160, 40);
+    layoutTransport();
 
     // inspector
     const auto ins = inspectorPanel;
@@ -1234,6 +1254,41 @@ void ChordCodeProEditor::resized() {
     midiTile.setBounds(a.getX(), a.getBottom() - 44, half, 44);
     wavTile.setBounds(a.getX() + half + 10, a.getBottom() - 44, half, 44);
     help.setBounds(helpArea);
+}
+
+// The transport (play, stop, preview, loop bar, MASTER) is shared by both pages: on the FX page it sits in the
+// page's transport panel.
+void ChordCodeProEditor::layoutTransport() {
+    if (fxShown) {
+        const auto t = fxPage.transportBounds().translated(0, fxPage.getY());
+        const int cy = t.getCentreY();
+        playButton.setBounds(t.getX() + 20, cy - 32, 64, 64);
+        stopButton.setBounds(t.getX() + 96, cy - 20, 40, 40);
+        previewButton.setBounds(t.getX() + 144, cy - 20, 40, 40);
+        overview.setBounds(t.getX() + 320, cy - 20, t.getWidth() - 320 - 230, 40);
+        masterKnob.setBounds(t.getRight() - 26 - 160, cy - 28, 160, 56);
+        for (juce::Component* c : { (juce::Component*) &playButton, (juce::Component*) &stopButton, (juce::Component*) &previewButton, (juce::Component*) &overview, (juce::Component*) &masterKnob })
+            c->toFront(false);
+        return;
+    }
+    const auto e = editorPanel;
+    const int ty = e.getY() + 524;
+    playButton.setBounds(e.getX() + 20, ty - 2, 64, 64);
+    stopButton.setBounds(e.getX() + 96, ty + 10, 40, 40);
+    previewButton.setBounds(e.getX() + 144, ty + 10, 40, 40);
+    // the position text sits after the buttons (painted)
+    overview.setBounds(e.getX() + 26 + 168 + 110, ty + 10, e.getWidth() - 52 - 168 - 110 - 300, 40);
+    masterKnob.setBounds(e.getRight() - 26 - 160, ty + 2, 160, 56);
+}
+
+void ChordCodeProEditor::showFxPage(bool show) {
+    fxShown = show;
+    pageTabs.selected = show ? 1 : 0;
+    pageTabs.repaint();
+    fxPage.setVisible(show);
+    if (show) fxPage.toFront(false);
+    layoutTransport();
+    repaint();
 }
 
 float ChordCodeProEditor::uiScale() const { return (float) getWidth() / (float) designWidth; }
@@ -1284,6 +1339,7 @@ void ChordCodeProEditor::timerCallback() {
     }
     const bool playing = pro.isSequencePlaying();
     if (playing != lastPlaying) { lastPlaying = playing; playButton.setOn(playing); }
+    masterKnob.repaint();
     if (roll.armed != pro.armedSlot()) { roll.armed = pro.armedSlot(); roll.repaint(); }
     updateHelp();
     static int headerTicks = 0;

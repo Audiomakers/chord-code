@@ -24,7 +24,9 @@ enum class Voicing { standard, closed, open, inverted, drop2, spread, count };
 // 27/12: ÓRGÃO, ORQUESTRA, METAIS and PAD ATMOSFERA gave their places to sounds of the Melody Code sets
 // (warm pad of CRISTAL/VELUDO, stab of DEEP, strings of DRILL, pad of DARK TRAP); WURLITZER is the Melody one too.
 enum class Timbre { piano, pianoCinema, pianoLofi, rhodes, rhodesSuitcase, wurlitzer, fmPiano, vibraphone, houseOrgan, warmPad,
- strings, deepStab, drillStrings, darkPad, junoPad, trapPad, synthwave, supersaw, sawStab, count };
+ strings, deepStab, drillStrings, darkPad, junoPad, trapPad, synthwave, supersaw, sawStab,
+ // 27/12: more keys and the EDM supersaw (new ones go at the end: the index is saved in sessions)
+ clav, bellKeys, pianoHouse, supersawEdm, count };
 enum class ChordKind { triad, seventh, ninth, add9, sus2, sus4, dominant7, sixth, minorMajor7, sixthNinth, eleventh, count };
 // Harmonic function, drawn as the chord's colour: tônica, subdominante, dominante.
 enum class Function { tonic, subdominant, dominant };

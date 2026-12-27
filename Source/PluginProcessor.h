@@ -5,6 +5,7 @@
 #include "Core/Music.h"
 #include "PreviewSynth.h"
 #include "DrumMachine.h"
+#include "FxChain.h"
 
 // Chord Code 2.0: the loop pattern (2, 4 or 8 bars, up to 16 chords with their own start and length) is the
 // centre. It plays on the built-in synth and goes out as MIDI, either on its own (PLAY) or following the
@@ -77,17 +78,28 @@ public:
     // ---- playing
     // Renders the loop as it plays to a 24-bit stereo 44.1 kHz WAV that loops seamlessly.
     bool renderWav(juce::MemoryBlock& destination);
+    // Transport. PLAY starts at the cue (the selected chord, or where the last play started); STOP while playing
+    // goes back to that point, STOP when already stopped goes back to the start of the loop.
     void playSequence();
     void stopPreview();
     void togglePlay() { if (isSequencePlaying()) stopPreview(); else playSequence(); }
+    void stopButton();
+    // FX page
+    FxSettings fxSettings() const;
+    void applyFxPreset(int index);
+    float fxGainReduction() const { return fx.gainReductionDb(); }
+    float meterLevel(int channel) const { return meter[channel & 1].load(); }   // MASTER peak, 0..1+
+    // A chord was picked: the cue moves to it, and a loop that is playing jumps there.
+    void cueTo(double beat);
+    double cuePosition() const { return cueBeat.load(); }
     bool isSequencePlaying() const { return sequenceRunning.load() || hostPlaying.load(); }
     bool isHostDriving() const { return hostPlaying.load(); }
     void restartIfPlaying() { if (sequenceRunning.load()) playSequence(); }
     void audition(int);
     void auditionChord(const ccp::Chord&);
     int activeChord() const { return active.load(); }
-    // Where the loop is now, in beats from its start (-1 when stopped).
-    double playPosition() const { return position.load(); }
+    // Where the loop is now, in beats from its start; when stopped, the cue (where PLAY starts).
+    double playPosition() const { const double p = position.load(); return p >= 0.0 ? p : cueBeat.load(); }
     double hostBpm() const;
     bool hostHasTempo() const { return hostTempoKnown.load(); }
 
@@ -138,11 +150,15 @@ private:
     std::array<std::atomic<bool>, ccp::maxChords> locks {};
     PreviewSynth synth;
     DrumMachine drums;
+    FxChain fx;
+    float masterGain { 1.0f };
+    std::atomic<float> meter[2] {};
     double sr { 44100.0 };
     float outputGain { 0.68f };
     std::atomic<int> command { 0 }, active { -1 }, auditionIndex { 0 };
     std::atomic<bool> sequenceRunning { false }, hostPlaying { false }, hostTempoKnown { false };
     std::atomic<double> position { -1.0 };
+    std::atomic<double> cueBeat { 0.0 }, jumpBeat { 0.0 };
 
     juce::SpinLock auditionLock;
     ccp::Chord pendingAudition;
