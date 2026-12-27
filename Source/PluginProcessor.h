@@ -58,7 +58,7 @@ public:
     // Splits a chord in two halves (the second half is a new chord that leads into the next).
     void splitChord(int index);
     void setKey(int);
-    void rebuildForSettings();       // settings that change the harmony: a new loop with the locks kept
+    void rebuildForSettings();       // a knob or option changed: same chords (root and base), new colour
     void revoiceForSettings();       // FORMA / RIQUEZA: same chords, new voicing
     void randomize();
     static constexpr int optionCount = 6;   // cadeados: TOM, ESCALA, ESTILO, VIBE, COMPLEXIDADE, TENSÃO

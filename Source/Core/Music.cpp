@@ -586,6 +586,59 @@ Progression ProgressionGenerator::regenerateChord(const Progression&p,int index)
  o.identity=nextIdentity();history.push_back(selected->id);while(history.size()>32)history.pop_front();remember(o);return o;
 }
 
+namespace {
+// The chord's base: its third (3, 4, or 2/5 for sus), its fifth (6, 7, 8, or -1 when the voicing leaves it out)
+// and whether it has a seventh (10 minor, 11 major, 9 for dim7).
+struct Base { int third{-1}; int fifth{-1}; int seventh{-1}; };
+Base baseOf(const std::vector<int>&iv){Base b;for(int x:iv){const int d=wrap(x);if(x==0)continue;
+  if(b.third<0&&(d==3||d==4))b.third=d;if(b.fifth<0&&(d==6||d==7||d==8)&&x<12)b.fifth=d;if(b.seventh<0&&(d==10||d==11||(d==9&&x<12)))b.seventh=d;}
+ if(b.third<0)for(int x:iv){const int d=wrap(x);if(x<12&&(d==2||d==5)){b.third=d;break;}}
+ return b;}
+std::vector<int> intervalsOf(const GenerationSettings&s,const Chord&c){
+ if(c.quality>=0)return chromaticQualityIntervals(c.quality);
+ return chordIntervals(HarmonyEngine::scaleNotes(s.key,s.scale),c.degree,c.kind);}
+bool sameBase(const Base&a,const Base&b){
+ if(a.third!=b.third)return false;
+ if(a.fifth>=0&&b.fifth>=0&&a.fifth!=b.fifth)return false;
+ // a dominant stays dominant, a plain major or minor chord does not turn into a dominant
+ if((a.seventh==10&&a.third==4)!=(b.seventh==10&&b.third==4))return false;
+ if((a.seventh==9&&a.fifth==6)!=(b.seventh==9&&b.fifth==6))return false;
+ return true;}
+}
+
+Progression ProgressionGenerator::recolor(const Progression&p,const GenerationSettings&settings,const std::array<bool,maxChords>&locked){
+ Progression o=p;GenerationSettings s=settings;s.key=p.settings.key;s.scale=p.settings.scale;o.settings=s;
+ const Complexity cx=HarmonyEngine::resolve(s);
+ for(int i=0;i<o.chordCount;++i){
+  const Chord old=p.chords[(size_t)i];if(old.edited||locked[(size_t)i])continue;
+  Base want=baseOf(intervalsOf(p.settings,old));
+  // a borrowed major chord that falls a fifth into the next one is a secondary dominant: its colour is the dominant one
+  if(old.quality>=0&&want.third==4&&want.seventh<0&&want.fifth!=8&&p.chordCount>1&&wrap(p.chords[(size_t)((i+1)%p.chordCount)].root-old.root)==5)want.seventh=10;
+  const Chord*prev=i>0?&o.chords[(size_t)(i-1)]:nullptr;Chord c=old;bool found=false;
+  for(int attempt=0;attempt<24&&!found;++attempt){
+   Chord t;
+   if(old.quality<0){ChordKind k=cx==Complexity::simple?ChordKind::triad:chooseKind(s,i,old.degree);
+    if(attempt>=16)k=attempt%2?ChordKind::seventh:ChordKind::triad;
+    if(k==ChordKind::eleventh&&want.third==4)continue;   // an 11th on a major third rubs
+    if(baseOf(chordIntervals(HarmonyEngine::scaleNotes(s.key,s.scale),old.degree,k)).third!=want.third&&attempt<16)continue;
+    t=HarmonyEngine::buildChord(s,old.degree,k,prev,i);}
+   else{Family f=want.third==3?(want.fifth==6?(want.seventh==9?dim7:halfDim):minor):want.third==4?(want.seventh==10?dominant:major):sus;
+    int q=qualityFor(f,cx,rng);if(attempt>=16)q=f==dominant&&old.quality==0?2:old.quality;
+    t=HarmonyEngine::buildChromaticChord(s,old.root,q,prev,i);}
+   // diatonic sevenths stay in the scale (V gets its b7, I its maj7), so only the third and fifth are checked there
+   Base got=baseOf(intervalsOf(s,t));if(old.quality<0&&t.quality<0){got.seventh=want.seventh;}
+   if(wrap(t.root)!=wrap(old.root)||!sameBase(want,got))continue;
+   c=t;found=true;}
+  if(!found)c=HarmonyEngine::rebuild(s,old,prev,i);
+  c.start=old.start;c.length=old.length;c.transition=old.transition;c.form=old.form;c.inversion=old.inversion;c.octave=old.octave;c.velocity=old.velocity;
+  if(found){GenerationSettings local=s;if(c.form>=0&&c.form<(int)Voicing::count)local.voicing=(Voicing)c.form;
+   c=c.quality>=0?HarmonyEngine::buildChromaticChord(local,c.root,c.quality,prev,i):HarmonyEngine::buildChord(local,c.degree,c.kind,prev,i);
+   c.start=old.start;c.length=old.length;c.transition=old.transition;c.form=old.form;c.inversion=old.inversion;c.octave=old.octave;c.velocity=old.velocity;applyShape(c);}
+  c.function=HarmonyEngine::functionOf(s,c);
+  o.chords[(size_t)i]=c;}
+ o.identity=nextIdentity();return o;
+}
+
 std::vector<Alternative> ProgressionGenerator::alternatives(const Progression&p,int index)const{
  std::vector<Alternative>out;if(index<0||index>=p.chordCount)return out;
  const auto&s=p.settings;const auto&c=p.chords[(size_t)index];const Chord*prev=index>0?&p.chords[(size_t)(index-1)]:nullptr;
@@ -622,6 +675,6 @@ const char* moodName(Mood x){static const char*n[]{"PADRÃO","MELANCÓLICO","EMO
 const char* complexityName(Complexity x){static const char*n[]{"SIMPLES","COLORIDO","RICO","SOFISTICADO","AUTOMÁTICO"};return n[(int)x];}
 const char* tensionName(Tension x){static const char*n[]{"AUTOMÁTICA","LEVE","MÉDIA","ALTA","NENHUMA"};return n[(int)x];}
 const char* voicingName(Voicing x){static const char*n[]{"PADRÃO","FECHADO","ABERTO","INVERTER","DROP 2","SPREAD"};return n[(int)x];}
-const char* timbreName(Timbre x){static const char*n[]{"PIANO","PIANO CINEMA","PIANO LO-FI","RHODES","RHODES SUITCASE","WURLITZER","PIANO FM 80s","VIBRAFONE","ÓRGÃO HOUSE","ÓRGÃO","CORDAS","ORQUESTRA","METAIS","PAD ESCURO","PAD JUNO","PAD ATMOSFERA","SYNTHWAVE","SUPERSAW","SAW STAB"};return n[(int)x];}
+const char* timbreName(Timbre x){static const char*n[]{"PIANO","PIANO CINEMA","PIANO LO-FI","RHODES","RHODES SUITCASE","WURLITZER","PIANO FM 80s","VIBRAFONE","ÓRGÃO HOUSE","PAD QUENTE","CORDAS","STAB DEEP","CORDAS DRILL","PAD ESCURO","PAD JUNO","PAD DARK TRAP","SYNTHWAVE","SUPERSAW","SAW STAB"};return n[(int)x];}
 const char* functionName(Function f){static const char*n[]{"TÔNICA","SUBDOMINANTE","DOMINANTE"};return n[(int)f];}
 }

@@ -376,9 +376,10 @@ void ChordCodeProProcessor::setKey(int k) {
     publish(ccp::HarmonyEngine::transpose(getProgression(), juce::jlimit(0, 11, k)));
 }
 
+// A knob or option changed: same chords (root and base), new colour. Only GERAR writes new harmony.
 void ChordCodeProProcessor::rebuildForSettings() {
     const auto current = getProgression();
-    publish(generator.generate(settingsFromParams(), &current, lockSnapshot(), current.bars));
+    publish(generator.recolor(current, settingsFromParams(), lockSnapshot()), false);
 }
 
 void ChordCodeProProcessor::revoiceForSettings() {
@@ -866,7 +867,7 @@ void ChordCodeProProcessor::setStateInformation(const void* d, int n) {
                     int old = param->getIntAttribute("value");
                     if (timbreOrder < 2) old = (old + 1) % 7;
                     using T = ccp::Timbre;
-                    static constexpr T map[] { T::piano, T::rhodes, T::supersaw, T::organ, T::atmosPad, T::strings, T::piano };
+                    static constexpr T map[] { T::piano, T::rhodes, T::supersaw, T::houseOrgan, T::darkPad, T::strings, T::piano };
                     param->setAttribute("value", (int) map[juce::jlimit(0, 6, old)]);
                 }
                 if (id == "complexity" && complexityOrder < 2 && param->getIntAttribute("value") == 3)

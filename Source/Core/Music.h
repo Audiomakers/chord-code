@@ -21,8 +21,10 @@ enum class Complexity { simple, colorful, rich, full, automatic, count };
 enum class Tension { standard, soft, medium, high, none, count };
 enum class Voicing { standard, closed, open, inverted, drop2, spread, count };
 // Order is the menu order (Ed's picks, 22/11). Sessions saved before had the old 7 timbres (see setStateInformation).
-enum class Timbre { piano, pianoCinema, pianoLofi, rhodes, rhodesSuitcase, wurlitzer, fmPiano, vibraphone, houseOrgan, organ,
- strings, orchestra, brass, darkPad, junoPad, atmosPad, synthwave, supersaw, sawStab, count };
+// 27/12: ÓRGÃO, ORQUESTRA, METAIS and PAD ATMOSFERA gave their places to sounds of the Melody Code sets
+// (warm pad of CRISTAL/VELUDO, stab of DEEP, strings of DRILL, pad of DARK TRAP); WURLITZER is the Melody one too.
+enum class Timbre { piano, pianoCinema, pianoLofi, rhodes, rhodesSuitcase, wurlitzer, fmPiano, vibraphone, houseOrgan, warmPad,
+ strings, deepStab, drillStrings, darkPad, junoPad, trapPad, synthwave, supersaw, sawStab, count };
 enum class ChordKind { triad, seventh, ninth, add9, sus2, sus4, dominant7, sixth, minorMajor7, sixthNinth, eleventh, count };
 // Harmonic function, drawn as the chord's colour: tônica, subdominante, dominante.
 enum class Function { tonic, subdominant, dominant };
@@ -79,6 +81,10 @@ public:
  // 4 -> 8 bars keeps the first four and writes an answer; 8 -> 4 or 4 -> 2 keeps the start.
  Progression resize(const Progression&,int bars);
  Progression regenerateChord(const Progression&,int);
+ // A knob or option changed: every chord keeps its root, its base (major, minor, diminished, sus, dominant), its place
+ // and length; only the colour (sevenths, ninths, sixths...) follows the new settings. Key and scale of the chords stay;
+ // locked and hand-edited chords stay as they are. New harmony only comes from GERAR.
+ Progression recolor(const Progression&,const GenerationSettings&,const std::array<bool,maxChords>& locked={});
  // Up to four chords that fit in place of chord `index` (simpler, same function, borrowed, richer, leading to the next).
  std::vector<Alternative> alternatives(const Progression&,int index) const;
 private:

@@ -30,6 +30,23 @@ static int countStatus(const std::vector<uint8_t>& bytes, uint8_t status) {
     return result;
 }
 
+static std::string baseName(const std::string& name) {
+    // root + whether the chord is minor, diminished, sus or dominant: what a knob must never change
+    size_t at = name.size() > 1 && (name[1] == '#' || name[1] == 'b') ? 2 : 1;
+    const std::string root = name.substr(0, at), rest = name.substr(at, name.find('/') == std::string::npos ? std::string::npos : name.find('/') - at);
+    const bool dim = rest.rfind("dim", 0) == 0 || rest.find("b5") != std::string::npos;
+    const bool minor = !dim && rest.rfind("m", 0) == 0 && rest.rfind("maj", 0) != 0;
+    const bool sus = rest.find("sus") != std::string::npos;
+    const bool dominant = !minor && !dim && !sus && (rest.rfind("7", 0) == 0 || rest.rfind("9", 0) == 0 || rest.rfind("13", 0) == 0);
+    if (!minor && !dim && !sus && rest.rfind("11", 0) == 0) return root + ":11";   // "11" is named the same with or without b7
+    return root + (dim ? ":dim" : minor ? ":m" : sus ? ":sus" : dominant ? ":dom" : ":M");
+}
+static bool sameBaseName(const std::string& a, const std::string& b) {
+    // a major chord may take a seventh (G -> G7, A -> A7 into Dm); minor, diminished and sus never change
+    auto family = [](std::string n) { for (const char* t : { ":dom", ":11" }) { const auto at = n.find(t); if (at != std::string::npos) n = n.substr(0, at) + ":M"; } return n; };
+    return family(baseName(a)) == family(baseName(b));
+}
+
 int main() {
     for (int key = 0; key < 12; ++key) {
         for (int si = 0; si < (int) ScaleType::count; ++si) {
@@ -153,6 +170,41 @@ int main() {
         cursor = next;
     }
     assert(chordVariations.size() >= 6);
+
+    // Knobs and options never rewrite the harmony: same roots and bases, same rhythm; only the colour changes.
+    {
+        int coloured = 0, checked = 0;
+        for (int st = 0; st < (int) Style::count; ++st)
+            for (int round = 0; round < 6; ++round) {
+                GenerationSettings g; g.key = (st * 5 + round) % 12; g.scale = round % 2 ? ScaleType::major : ScaleType::naturalMinor;
+                g.style = (Style) st; g.complexity = (Complexity) (round % 4);
+                ProgressionGenerator gen((uint32_t) (st * 31 + round));
+                const auto original = gen.generate(g, nullptr, {}, round % 3 == 0 ? 8 : 4);
+                for (int cx = 0; cx < (int) Complexity::count; ++cx) {
+                    auto next = g; next.complexity = (Complexity) cx; next.mood = (Mood) ((cx + round) % (int) Mood::count);
+                    next.style = (Style) ((st + cx) % (int) Style::count); next.scale = ScaleType::dorian; next.movement = cx % 5;
+                    const auto r = gen.recolor(original, next);
+                    assert(HarmonyEngine::valid(r));
+                    assert(r.chordCount == original.chordCount && r.bars == original.bars);
+                    assert(r.settings.key == original.settings.key && r.settings.scale == original.settings.scale);
+                    for (int i = 0; i < r.chordCount; ++i) {
+                        const auto& a = original.chords[(size_t) i]; const auto& b = r.chords[(size_t) i];
+                        assert(a.start == b.start && a.length == b.length && a.root == b.root);
+                        if (!sameBaseName(a.name, b.name)) { std::cerr << a.name << " -> " << b.name << "\n"; assert(false); }
+                        ++checked; if (a.name != b.name) ++coloured;
+                    }
+                }
+            }
+        assert(checked > 1000 && coloured > checked / 5);
+        // locked and hand-edited chords stay exactly as they are
+        ProgressionGenerator gen(5);
+        auto g = base; auto original = gen.generate(g);
+        original.chords[1].edited = true;
+        std::array<bool, maxChords> lock {}; lock[0] = true;
+        g.complexity = Complexity::full;
+        const auto r = gen.recolor(original, g, lock);
+        assert(r.chords[0].name == original.chords[0].name && r.chords[1].name == original.chords[1].name);
+    }
 
     // Shape: inversion puts the third in the bass, octave moves everything.
     {

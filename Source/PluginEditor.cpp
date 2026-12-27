@@ -742,16 +742,16 @@ ChordCodeProEditor::ChordCodeProEditor(ChordCodeProProcessor& p) : AudioProcesso
         const char* id = chipParams[i];
         chip->onOpen = [this, chip, id, i] {
             showChoiceMenu(id, *chip, [this, i] {
-                if (i == 0) pro.setKey(param("key")); else pro.rebuildForSettings();
+                if (i == 0) pro.setKey(param("key")); else if (i >= 2) pro.rebuildForSettings();   // the scale waits for GERAR
                 refresh();
             });
         };
         chip->onLock = [this, i] { pro.toggleOptionLock(i); refresh(); };
     }
     keyChip.setTooltip(utf("TOM: a nota que soa como \"casa\". Trocar o tom transpõe os mesmos acordes. Automático sorteia um tom a cada GERAR. O cadeado trava o tom no ALEATÓRIO."));
-    scaleChip.setTooltip(utf("ESCALA: Maior soa aberta e alegre, Menor natural mais triste; Dórica é jazzy, Frígia sombria, Lídia sonhadora. O cadeado trava a escala no ALEATÓRIO."));
-    styleChip.setTooltip(utf("ESTILO: o gênero decide os caminhos de acordes, quantos acordes cabem no loop, as transições (ii-V no Jazz e no R&B), o groove e o swing."));
-    moodChip.setTooltip(utf("VIBE: puxa a progressão para um clima (sombrio, romântico, épico...) e muda quais acordes de fora do tom aparecem."));
+    scaleChip.setTooltip(utf("ESCALA: Maior soa aberta e alegre, Menor natural mais triste; Dórica é jazzy, Frígia sombria, Lídia sonhadora. Vale no próximo GERAR: os acordes de agora ficam. O cadeado trava a escala no ALEATÓRIO."));
+    styleChip.setTooltip(utf("ESTILO: o gênero decide os caminhos de acordes, quantos acordes cabem no loop, as transições (ii-V no Jazz e no R&B), o groove e o swing. Trocar agora só recolore os mesmos acordes; o caminho novo vem no GERAR."));
+    moodChip.setTooltip(utf("VIBE: puxa a progressão para um clima (sombrio, romântico, épico...) e muda quais acordes de fora do tom aparecem. Trocar agora só recolore os mesmos acordes; o resto vem no GERAR."));
 
     for (auto* b : { &beatButton, &keyboardButton, &historyButton, &settingsButton }) { b->setMouseCursor(juce::MouseCursor::PointingHandCursor); content.addAndMakeVisible(*b); }
     beatButton.setTooltip(utf("Batida de referência: toca junto com o play para ouvir os acordes com ritmo. Não vai no MIDI nem no WAV."));
@@ -853,15 +853,15 @@ ChordCodeProEditor::ChordCodeProEditor(ChordCodeProProcessor& p) : AudioProcesso
     movementKnob.title = "MOVIMENTO"; movementKnob.minLabel = "PARADO"; movementKnob.maxLabel = utf("MÁXIMO");
     movementKnob.levels = { "Parado", "Leve", "Normal", "Muito", utf("Máximo") };
     movementKnob.levelHelp = { utf("um acorde por compasso"), utf("menos trocas que o gênero costuma ter"), utf("o ritmo de troca típico do gênero"), utf("mais transições e alternâncias"), utf("dois acordes por compasso, com ii-V e passagens") };
-    movementKnob.setTooltip(utf("MOVIMENTO: quantas vezes os acordes trocam no loop. Mais movimento traz transições (o acorde que prepara o próximo), alternâncias e suspensões."));
+    movementKnob.setTooltip(utf("MOVIMENTO: quantas vezes os acordes trocam no loop. Mais movimento traz transições (o acorde que prepara o próximo), alternâncias e suspensões. Vale no próximo GERAR."));
     complexityKnob.title = "COMPLEXIDADE"; complexityKnob.minLabel = "AUTO"; complexityKnob.maxLabel = "JAZZ";
     complexityKnob.levels = { "Auto", "Simples", "Colorido", "Rico", "Sofisticado" };
     complexityKnob.levelHelp = { utf("o gênero escolhe"), utf("tríades"), utf("add9, sus e sextas"), utf("sétimas e nonas"), utf("nonas, onzes e trezes, como no jazz") };
-    complexityKnob.setTooltip(utf("COMPLEXIDADE: a cor de cada acorde, das tríades aos acordes de jazz."));
+    complexityKnob.setTooltip(utf("COMPLEXIDADE: a cor de cada acorde, das tríades aos acordes de jazz. Muda na hora sem trocar a base: C continua C (C, Cmaj7, Cmaj9...)."));
     tensionKnob.title = utf("TENSÃO"); tensionKnob.minLabel = "AUTO"; tensionKnob.maxLabel = "ALTA";
     tensionKnob.levels = { "Auto", "Nenhuma", "Leve", utf("Média"), "Alta" };
     tensionKnob.levelHelp = { utf("o que o gênero costuma usar"), utf("só acordes da escala"), utf("um empréstimo comum, como o V maior no tom menor"), utf("dominantes secundárias e ii-V"), utf("substitutos de trítono, diminutos e empréstimos raros") };
-    tensionKnob.setTooltip(utf("TENSÃO: quanto a progressão sai da escala para criar surpresa e preparar os acordes."));
+    tensionKnob.setTooltip(utf("TENSÃO: quanto a progressão sai da escala para criar surpresa e preparar os acordes. Vale no próximo GERAR."));
     richnessKnob.title = "RIQUEZA"; richnessKnob.minLabel = "ENXUTO"; richnessKnob.maxLabel = "ENORME";
     richnessKnob.levels = { "Enxuto", "Normal", "Cheio", "Enorme" };
     richnessKnob.levelHelp = { utf("baixo e três vozes"), utf("o voicing do gênero"), utf("oitava no grave"), utf("oitava e quinta no grave, nota dobrada no agudo") };
@@ -870,10 +870,10 @@ ChordCodeProEditor::ChordCodeProEditor(ChordCodeProProcessor& p) : AudioProcesso
     humanizeKnob.levels = { "Off", "Leve", utf("Médio"), "Solto" };
     humanizeKnob.levelHelp = { utf("tudo no grid"), utf("pequenas variações de força e tempo"), utf("strum e tempo mais soltos"), utf("como alguém tocando ao vivo") };
     humanizeKnob.setTooltip(utf("HUMANIZAR: tira o som de máquina com pequenas variações de tempo, força e strum. O swing vem do gênero."));
-    movementKnob.onChange = [this](int v) { setParam("movement", v); pro.rebuildForSettings(); refresh(); };
+    movementKnob.onChange = [this](int v) { setParam("movement", v); refresh(); };
     complexityKnob.onChange = [this](int v) { setParam("complexity", v == 0 ? (int) ccp::Complexity::automatic : v - 1); pro.rebuildForSettings(); refresh(); };
     tensionKnob.onChange = [this](int v) { static constexpr ccp::Tension map[] { ccp::Tension::standard, ccp::Tension::none, ccp::Tension::soft, ccp::Tension::medium, ccp::Tension::high };
-                                           setParam("tension", (int) map[v]); pro.rebuildForSettings(); refresh(); };
+                                           setParam("tension", (int) map[v]); refresh(); };
     richnessKnob.onChange = [this](int v) { setParam("richness", v); pro.revoiceForSettings(); refresh(); };
     humanizeKnob.onChange = [this](int v) { setParam("humanize", v); refresh(); };
     for (auto* k : { &movementKnob, &complexityKnob, &tensionKnob, &richnessKnob, &humanizeKnob }) { k->setMouseCursor(juce::MouseCursor::PointingHandCursor); content.addAndMakeVisible(*k); }
