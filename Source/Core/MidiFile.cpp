@@ -10,27 +10,36 @@ std::vector<uint8_t>encode(std::vector<Event>events,const MidiOptions&){std::sor
 std::vector<int>pulseOffsets(Style style,int length){if(style==Style::house||style==Style::edm){std::vector<int>x;for(int t=0;t<length;t+=MidiFile::ppq)x.push_back(t);return x;}if(style==Style::latin||style==Style::funkBrasileiro)return{0,std::min(length-1,MidiFile::ppq+MidiFile::ppq/2),std::min(length-1,MidiFile::ppq*3)};if(style==Style::trap||style==Style::hipHop||style==Style::phonk)return{0,std::min(length-1,MidiFile::ppq*3)};return{0,std::min(length-1,MidiFile::ppq*2)};}
 bool writeBytes(const std::vector<uint8_t>&b,const std::filesystem::path&f){std::ofstream s(f,std::ios::binary);s.write((const char*)b.data(),(std::streamsize)b.size());return s.good();}
 }
-double chordLengthBeats(const MidiOptions&o,int index){
+double legacyChordLengthBeats(const MidiOptions&o,int index){
  const bool first=index%2==0;
  switch(o.groove){case Groove::longShort:return o.beatsPerChord*(first?1.5:0.5);case Groove::shortLong:return o.beatsPerChord*(first?0.5:1.5);default:return o.beatsPerChord;}
 }
-double chordStartBeats(const MidiOptions&o,int index){return o.beatsPerChord*(index-index%2)+(index%2?chordLengthBeats(o,index-1):0.0);}
+double legacyChordStartBeats(const MidiOptions&o,int index){return o.beatsPerChord*(index-index%2)+(index%2?legacyChordLengthBeats(o,index-1):0.0);}
+std::vector<ArrangedNote> arrangeLoop(const Progression&p,const MidiOptions&o){
+ std::vector<ArrangedNote>all;
+ for(int ci=0;ci<p.chordCount;++ci){const auto&c=p.chords[(size_t)ci];
+  auto notes=arrangeChord(c,o.rhythm,c.length,ci,o.velocity);
+  filterLayer(notes,c,o.layer);
+  humanizeNotes(notes,o.humanize,o.swing,ci,c.start);
+  for(auto n:notes){n.start+=c.start;all.push_back(n);}
+ }
+ return all;
+}
 std::vector<uint8_t>MidiFile::bytes(const Progression&p,const MidiOptions&o){
  std::vector<Event>events;
- for(int ci=0;ci<p.chordCount;++ci){const auto&c=p.chords[(size_t)ci];const double base=chordStartBeats(o,ci);
-  for(const auto&n:arrangeChord(c,o.rhythm,chordLengthBeats(o,ci),ci,o.velocity)){
-   const int on=(int)std::lround((base+n.start)*ppq),off=std::max(on+24,(int)std::lround((base+n.start+n.length)*ppq));
-   events.push_back({on,true,n.note,n.velocity});events.push_back({off,false,n.note,0});}
- }
+ for(const auto&n:arrangeLoop(p,o)){
+  const int on=std::max(0,(int)std::lround(n.start*ppq)),off=std::max(on+24,(int)std::lround((n.start+n.length)*ppq));
+  events.push_back({on,true,n.note,n.velocity});events.push_back({off,false,n.note,0});}
  return encode(std::move(events),o);
 }
-std::vector<uint8_t>MidiFile::basslineBytes(const Progression&p,const MidiOptions&o){std::vector<Event>events;for(int ci=0;ci<p.chordCount;++ci){const int length=std::max(120,(int)std::lround(chordLengthBeats(o,ci)*ppq));int note=48+p.chords[(size_t)ci].root;while(note>52)note-=12;while(note<36)note+=12;int base=(int)std::lround(chordStartBeats(o,ci)*ppq);auto pulses=pulseOffsets(o.style,length);if(o.style==Style::standard||o.style==Style::cinematic||o.style==Style::rnb)pulses={0};for(size_t i=0;i<pulses.size();++i){int start=base+pulses[i],end=base+(i+1<pulses.size()?pulses[i+1]:length)-36;events.push_back({start,true,note,std::clamp(o.velocity-12,1,127)});events.push_back({std::max(start+60,end),false,note,0});}}return encode(std::move(events),o);}
+std::vector<uint8_t>MidiFile::basslineBytes(const Progression&p,const MidiOptions&o){std::vector<Event>events;for(int ci=0;ci<p.chordCount;++ci){const auto&c=p.chords[(size_t)ci];const int length=std::max(120,(int)std::lround(c.length*ppq));int note=48+c.root;while(note>52)note-=12;while(note<36)note+=12;int base=(int)std::lround(c.start*ppq);auto pulses=pulseOffsets(o.style,length);if(o.style==Style::standard||o.style==Style::cinematic||o.style==Style::rnb)pulses={0};for(size_t i=0;i<pulses.size();++i){int start=base+pulses[i],end=base+(i+1<pulses.size()?pulses[i+1]:length)-36;events.push_back({start,true,note,std::clamp(o.velocity-12,1,127)});events.push_back({std::max(start+60,end),false,note,0});}}return encode(std::move(events),o);}
 bool MidiFile::write(const Progression&p,const std::filesystem::path&f,const MidiOptions&o){return writeBytes(bytes(p,o),f);}bool MidiFile::writeBassline(const Progression&p,const std::filesystem::path&f,const MidiOptions&o){return writeBytes(basslineBytes(p,o),f);}
 }
 
 namespace ccp {
 const char* rhythmName(MidiRhythm r){static const char*n[]{"RETO","HUMANIZE","STRUM","ARPEJO","ARPEJO DESCENDO","ARPEJO SOBE E DESCE","ARPEJO RÁPIDO",
- "PULSO","SÍNCOPE POP","CONTRATEMPO HOUSE","BALADA","BAIXO E ACORDE","TRAP","TAMBORZÃO","REGGAETON","BOSSA","DEDILHADO"};
+ "PULSO","SÍNCOPE POP","CONTRATEMPO HOUSE","BALADA","BAIXO E ACORDE","TRAP","TAMBORZÃO","REGGAETON","BOSSA","DEDILHADO",
+ "COMPING JAZZ","GROOVE R&B","GUITARRA AFRO"};
  return n[std::clamp((int)r,0,(int)MidiRhythm::count-1)];}
 
 std::vector<ArrangedNote> arrangeChord(const Chord&c,MidiRhythm r,double L,int ci,int velocity){
@@ -65,7 +74,42 @@ std::vector<ArrangedNote> arrangeChord(const Chord&c,MidiRhythm r,double L,int c
   case MidiRhythm::bossa: tile(2.0,{{0,.9,1,1.0},{1,.9,1,.9},{0,.45,2,.8},{.75,.4,2,.85},{1.5,.4,2,.8}});break;
   case MidiRhythm::fingerpick:{std::vector<int>seq{bass};for(size_t i=0;i<upper.size();++i)seq.push_back(upper[(i*2)%upper.size()]);
    int k=0;for(double t=0;t<L-0.01;t+=0.5,++k){const int note=k%4==0?bass:seq[(size_t)(1+(k-1)%(int)(seq.size()-1))];add(t,k%4==0?std::min(2.0,L-t):1.0,note,k%4==0?1.0:.8,k);}break;}
+  // Charleston comping: on 1 and on the "and" of 2, bass held (jazz)
+  case MidiRhythm::jazzComp: add(0,hold,bass,.95,1);tile(4.0,{{0,.7,2,1.0},{1.5,.45,2,.88},{2.5,.3,2,.7},{3.5,.4,2,.82}});break;
+  // R&B: the chord lands, breathes and is pushed again on the "and" of 3
+  case MidiRhythm::rnbGroove: for(size_t i=0;i<all.size();++i)add(0.03*(double)i,std::min(hold,2.4)-0.03*(double)i,all[i],1.0-0.025*(double)i,(int)i);
+   if(L>3.0)for(size_t i=0;i<upper.size();++i)add(2.5+0.025*(double)i,L-2.5-0.06,upper[i],.82,(int)i+20);break;
+  // highlife / afrobeats guitar: short syncopated upper chords over a held bass
+  case MidiRhythm::afroGuitar: add(0,hold,bass,.9,1);tile(2.0,{{0,.2,2,.95},{.75,.2,2,.8},{1.25,.2,2,.85},{1.75,.15,2,.7}});break;
   default: block(0,hold,all,1.0);break;
  }
  return out;}
+
+void filterLayer(std::vector<ArrangedNote>&notes,const Chord&c,Layer layer){
+ if(layer==Layer::all||c.noteCount<=0)return;
+ int bass=c.notes[0];for(int i=1;i<c.noteCount;++i)bass=std::min(bass,c.notes[(size_t)i]);
+ std::vector<ArrangedNote>kept;
+ for(const auto&n:notes){const bool isBass=n.note==bass;if((layer==Layer::bass)==isBass)kept.push_back(n);}
+ notes.swap(kept);
+}
+
+void humanizeNotes(std::vector<ArrangedNote>&notes,int level,double swing,int ci,double chordStart){
+ if(swing>0.0)for(auto&n:notes){
+  // an eighth that falls on an off-beat moves late (up to a triplet eighth)
+  const double at=chordStart+n.start,frac=at-std::floor(at);
+  if(std::abs(frac-0.5)<0.03){const double shift=swing*(1.0/6.0);n.start+=shift;n.length=std::max(0.04,n.length-shift);}
+ }
+ if(level<=0)return;
+ static constexpr double timing[]{0,0.012,0.022,0.035},strum[]{0,0.008,0.014,0.024},layBack[]{0,0,0.006,0.015};static constexpr int vel[]{0,5,9,14};
+ const int l=std::clamp(level,0,3);
+ for(size_t k=0;k<notes.size();++k){auto&n=notes[k];
+  // a fixed pseudo-random value per note, so the same chord always plays the same way
+  uint32_t h=(uint32_t)(ci*7919+(int)k*104729+n.note*31+(int)std::lround(n.start*96.0)*613);h^=h>>13;h*=0x5bd1e995u;h^=h>>15;
+  const double r1=((h&1023u)/1023.0)*2.0-1.0,r2=(((h>>10)&1023u)/1023.0)*2.0-1.0;
+  int rank=0;for(const auto&m:notes)if(std::abs(m.start-n.start)<0.01&&m.note<n.note)++rank;   // notes struck together roll upwards
+  const double shift=std::max(0.0,r1*timing[l]+rank*strum[l]+layBack[l]);
+  n.start+=shift;n.length=std::max(0.04,n.length-shift);
+  n.velocity=std::clamp(n.velocity+(int)std::lround(r2*vel[l]),1,127);
+ }
+}
 }

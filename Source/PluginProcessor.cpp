@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Core/Genres.h"
 #include <cmath>
 #include <set>
 
@@ -13,6 +14,7 @@ juce::StringArray names(NameFn fn) {
         result.add(utf(fn((Enum) i)));
     return result;
 }
+constexpr int rhythmAuto = (int) ccp::MidiRhythm::count;   // last GROOVE choice
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ChordCodeProProcessor::layout() {
@@ -23,16 +25,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordCodeProProcessor::layou
     p.push_back(std::make_unique<juce::AudioParameterChoice>("style", "Estilo", names<ccp::Style>(ccp::styleName), (int) ccp::Style::standard));
     p.push_back(std::make_unique<juce::AudioParameterChoice>("mood", "Vibe", names<ccp::Mood>(ccp::moodName), (int) ccp::Mood::standard));
     p.push_back(std::make_unique<juce::AudioParameterChoice>("complexity", "Complexidade", names<ccp::Complexity>(ccp::complexityName), (int) ccp::Complexity::automatic));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("tension", "Tensão", names<ccp::Tension>(ccp::tensionName), (int) ccp::Tension::standard));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>("tension", utf("Tensão"), names<ccp::Tension>(ccp::tensionName), (int) ccp::Tension::standard));
     p.push_back(std::make_unique<juce::AudioParameterChoice>("timbre", "Timbre", names<ccp::Timbre>(ccp::timbreName), (int) ccp::Timbre::piano));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("voicing", "Voicing", names<ccp::Voicing>(ccp::voicingName), (int) ccp::Voicing::standard));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("rhythm", "Arranjo", [] { juce::StringArray a; for (int i = 0; i < (int) ccp::MidiRhythm::count; ++i) a.add(utf(ccp::rhythmName((ccp::MidiRhythm) i))); return a; }(), 0));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("length", "Comprimento", juce::StringArray { "1 TEMPO", "2 TEMPOS", "4 TEMPOS" }, 1));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>("voicing", "Forma", names<ccp::Voicing>(ccp::voicingName), (int) ccp::Voicing::standard));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>("rhythm", "Groove", [] {
+        juce::StringArray a;
+        for (int i = 0; i < (int) ccp::MidiRhythm::count; ++i) a.add(utf(ccp::rhythmName((ccp::MidiRhythm) i)));
+        a.add(utf("AUTOMÁTICO"));
+        return a; }(), rhythmAuto));
     p.push_back(std::make_unique<juce::AudioParameterInt>("velocity", "Volume", 0, 100, 100));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("previewGain", utf("Volume de prévia"), 0.0f, 1.0f, 0.68f));
-    p.push_back(std::make_unique<juce::AudioParameterBool>("bpmSync", "Sincronizar BPM", true));
-    p.push_back(std::make_unique<juce::AudioParameterChoice>("groove", utf("Alternância"),
-        juce::StringArray { "IGUAL", "LONGO-CURTO", "CURTO-LONGO" }, 0));
+    p.push_back(std::make_unique<juce::AudioParameterBool>("bpmSync", "Sync DAW", true));
     {
         juce::StringArray beats;
         for (int i = 0; i < DrumMachine::patternCount; ++i) beats.add(DrumMachine::patternName(i));
@@ -41,6 +44,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordCodeProProcessor::layou
     p.push_back(std::make_unique<juce::AudioParameterChoice>("keyMode", "Teclado MIDI",
         juce::StringArray { "NOTAS", "ACORDES DO TOM", "TECLAS BRANCAS" }, 0));
     p.push_back(std::make_unique<juce::AudioParameterInt>("manualBpm", "BPM manual", 40, 240, 120));
+    // 2.0
+    p.push_back(std::make_unique<juce::AudioParameterChoice>("movement", "Movimento",
+        juce::StringArray { "PARADO", "LEVE", "NORMAL", "MUITO", utf("MÁXIMO") }, 2));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>("richness", "Riqueza",
+        juce::StringArray { "ENXUTO", "NORMAL", "CHEIO", "ENORME" }, 1));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>("humanize", "Humanizar",
+        juce::StringArray { "OFF", "LEVE", utf("MÉDIO"), "SOLTO" }, 1));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>("layer", "Camada",
+        juce::StringArray { "TUDO", "ACORDES", "BAIXO" }, 0));
+    p.push_back(std::make_unique<juce::AudioParameterBool>("midiOut", "MIDI Out", true));
+    p.push_back(std::make_unique<juce::AudioParameterBool>("previewOn", utf("Som de prévia"), true));
     return { p.begin(), p.end() };
 }
 
@@ -49,6 +63,8 @@ ChordCodeProProcessor::ChordCodeProProcessor()
       apvts(*this, nullptr, "ChordCodeProState", layout()), generator() {
     slots[0] = generator.generate(settingsFromParams());
     slots[1] = slots[0];
+    arrangement.reserve(1024);
+    auditionNotes.reserve(64);
     persistProgression();
 }
 
@@ -68,6 +84,8 @@ ccp::GenerationSettings ChordCodeProProcessor::settingsFromParams() const {
     s.complexity = (ccp::Complexity) (int) *apvts.getRawParameterValue("complexity");
     s.tension = (ccp::Tension) (int) *apvts.getRawParameterValue("tension");
     s.voicing = (ccp::Voicing) (int) *apvts.getRawParameterValue("voicing");
+    s.movement = (int) *apvts.getRawParameterValue("movement");
+    s.richness = (int) *apvts.getRawParameterValue("richness");
     return s;
 }
 
@@ -78,17 +96,24 @@ std::array<bool, ccp::maxChords> ChordCodeProProcessor::lockSnapshot() const {
     return result;
 }
 
+bool ChordCodeProProcessor::isRhythmAutomatic() const { return (int) *apvts.getRawParameterValue("rhythm") >= rhythmAuto; }
+
+ccp::MidiRhythm ChordCodeProProcessor::effectiveRhythm() const {
+    const int r = (int) *apvts.getRawParameterValue("rhythm");
+    if (r >= rhythmAuto) return ccp::profileFor((ccp::Style) (int) *apvts.getRawParameterValue("style")).groove;
+    return (ccp::MidiRhythm) juce::jlimit(0, rhythmAuto - 1, r);
+}
+
 ccp::MidiOptions ChordCodeProProcessor::midiOptions() const {
     ccp::MidiOptions options;
     options.bpm = juce::jlimit(40, 240, (int) std::lround(hostBpm()));
-    static constexpr double beats[] { 1.0, 2.0, 4.0 };
-    const int lengthChoice = juce::jlimit(0, 2, (int) *apvts.getRawParameterValue("length"));
-    options.beatsPerChord = beats[lengthChoice];
     const int volume = juce::jlimit(0, 100, (int) *apvts.getRawParameterValue("velocity"));
     options.velocity = juce::jlimit(1, 127, juce::roundToInt((float) volume * 1.27f));
-    options.rhythm = (ccp::MidiRhythm) (int) *apvts.getRawParameterValue("rhythm");
+    options.rhythm = effectiveRhythm();
     options.style = (ccp::Style) (int) *apvts.getRawParameterValue("style");
-    options.groove = (ccp::Groove) juce::jlimit(0, (int) ccp::Groove::count - 1, (int) *apvts.getRawParameterValue("groove"));
+    options.humanize = juce::jlimit(0, 3, (int) *apvts.getRawParameterValue("humanize"));
+    options.swing = ccp::profileFor(options.style).swing;
+    options.layer = (ccp::Layer) juce::jlimit(0, (int) ccp::Layer::count - 1, (int) *apvts.getRawParameterValue("layer"));
     return options;
 }
 
@@ -97,16 +122,18 @@ void ChordCodeProProcessor::prepareToPlay(double sampleRate, int maximumBlockSiz
     synth.prepare(sr, maximumBlockSize);
     drums.prepare(sr);
     outputGain = *apvts.getRawParameterValue("previewGain") * *apvts.getRawParameterValue("velocity") / 100.0f;
-    stopPreview();
+    soundingCount = 0;
+    sequenceRunning = false;
+    command.store(0);
     setPreviewTimbreIfNeeded();
 }
 
 void ChordCodeProProcessor::releaseResources() {
     command.store(-1);
     synth.allNotesOff(false);
-    playing = -1;
-    releaseSamples = 0;
+    soundingCount = 0;
     active.store(-1);
+    position.store(-1.0);
 }
 
 bool ChordCodeProProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
@@ -118,20 +145,16 @@ ccp::Progression ChordCodeProProcessor::getProgression() const {
 }
 
 void ChordCodeProProcessor::publish(const ccp::Progression& p, bool addHistory) {
-    // the loop keeps going with the new chords, from the top (Ed, 22/11); otherwise just silence any audition
-    if (sequenceRunning.load()) playSequence(); else stopPreview();
     if (addHistory) {
         const auto old = getProgression();
         if (old.identity != 0 && old.identity != p.identity) {
             HistoryEntry entry;
             entry.progression = old;
             entry.rhythm = (int) *apvts.getRawParameterValue("rhythm");
-            entry.length = (int) *apvts.getRawParameterValue("length");
             entry.velocity = (int) *apvts.getRawParameterValue("velocity");
-            entry.groove = (int) *apvts.getRawParameterValue("groove");
             history.insert(history.begin(), entry);
-            if (history.size() > 10)
-                history.resize(10);
+            if (history.size() > 12)
+                history.resize(12);
         }
     }
     const int next = 1 - activeSlot.load(std::memory_order_relaxed);
@@ -164,9 +187,9 @@ void ChordCodeProProcessor::rollAutomatic(bool force) {
         }
         switch (style) {
             case ccp::Style::trap: case ccp::Style::phonk: add(S::naturalMinor, 6); add(S::harmonicMinor, 4); add(S::phrygian, 3); add(S::major, -5); break;
-            case ccp::Style::jazz: case ccp::Style::rnb: case ccp::Style::loFi: add(S::dorian, 4); add(S::major, 2); break;
-            case ccp::Style::funkBrasileiro: case ccp::Style::latin: add(S::naturalMinor, 3); add(S::phrygianDominant, 2); break;
-            case ccp::Style::pop: case ccp::Style::house: case ccp::Style::edm: add(S::major, 3); break;
+            case ccp::Style::jazz: case ccp::Style::rnb: case ccp::Style::loFi: case ccp::Style::neoSoul: add(S::dorian, 4); add(S::major, 3); break;
+            case ccp::Style::funkBrasileiro: case ccp::Style::latin: case ccp::Style::reggaeton: add(S::naturalMinor, 3); add(S::phrygianDominant, 2); break;
+            case ccp::Style::pop: case ccp::Style::house: case ccp::Style::edm: case ccp::Style::afrobeats: add(S::major, 3); break;
             default: break;
         }
         int total = 0; for (auto& x : w) total += juce::jmax(0, x.second);
@@ -184,41 +207,38 @@ void ChordCodeProProcessor::toggleOptionLock(int i) {
 
 bool ChordCodeProProcessor::isOptionLocked(int i) const { return i >= 0 && i < optionCount && optionLocks[(size_t) i].load(); }
 
+// Locks follow the chords: after an edit that changes the number of chords, a lock stays on the chord
+// that starts at the same beat.
+void ChordCodeProProcessor::retimeLocks(const ccp::Progression& before, const ccp::Progression& after) {
+    std::array<bool, ccp::maxChords> next {};
+    for (int i = 0; i < before.chordCount; ++i)
+        if (locks[(size_t) i].load())
+            for (int j = 0; j < after.chordCount; ++j)
+                if (std::abs(after.chords[(size_t) j].start - before.chords[(size_t) i].start) < 1.0e-6) next[(size_t) j] = true;
+    for (int i = 0; i < ccp::maxChords; ++i) locks[(size_t) i].store(next[(size_t) i]);
+}
+
 void ChordCodeProProcessor::generate() {
     rollAutomatic(false);
     const auto current = getProgression();
-    publish(generator.generate(settingsFromParams(), &current, lockSnapshot(), current.chordCount));
+    publish(generator.generate(settingsFromParams(), &current, lockSnapshot(), current.bars));
+    restartIfPlaying();   // the loop goes on with the new chords, from the top
 }
 
 void ChordCodeProProcessor::variation() {
-    publish(generator.variation(getProgression(), lockSnapshot()));
-}
-
-void ChordCodeProProcessor::continueToEight() {
-    setChordCount(8);
-}
-
-void ChordCodeProProcessor::reduceToFour() {
-    setChordCount(4);
-}
-
-void ChordCodeProProcessor::setChordCount(int requested) {
-    const int count = requested <= 2 ? 2 : (requested >= 8 ? 8 : 4);
     auto p = getProgression();
-    if (p.chordCount != count) {
-        if (count < p.chordCount) {
-            p.chordCount = count;
-            p.identity += 1;
-            for (int i = count; i < ccp::maxChords; ++i) locks[(size_t) i].store(false);
-            publish(p);
-        } else if (count == 8) {
-            publish(generator.continueToEight(p));
-        } else {
-            std::array<bool, ccp::maxChords> keep {};
-            for (int i = 0; i < p.chordCount; ++i) keep[(size_t) i] = true;
-            publish(generator.generate(settingsFromParams(), &p, keep, count));
-        }
-    }
+    p.settings = settingsFromParams();
+    publish(generator.variation(p, lockSnapshot()));
+    restartIfPlaying();
+}
+
+void ChordCodeProProcessor::setBars(int bars) {
+    const auto p = getProgression();
+    bars = bars >= 8 ? 8 : (bars <= 2 ? 2 : 4);
+    if (bars == p.bars) return;
+    auto q = generator.resize(p, bars);
+    retimeLocks(p, q);
+    publish(q);
 }
 
 void ChordCodeProProcessor::regenerateChord(int i) {
@@ -227,30 +247,8 @@ void ChordCodeProProcessor::regenerateChord(int i) {
         publish(generator.regenerateChord(p, i));
 }
 
-std::vector<ccp::Chord> ChordCodeProProcessor::chordChoices(int position) const {
-    const auto progression = getProgression();
-    if (position < 0 || position >= progression.chordCount)
-        return {};
-
-    const int groupStart = (position / 4) * 4;
-    std::array<bool, 7> usedDegrees {};
-    for (int i = groupStart; i < std::min(groupStart + 4, progression.chordCount); ++i)
-        if (i != position)
-            usedDegrees[(size_t) progression.chords[(size_t) i].degree] = true;
-
-    const ccp::Chord* previous = position > 0 ? &progression.chords[(size_t) (position - 1)] : nullptr;
-    std::vector<ccp::Chord> choices;
-    for (int degree = 0; degree < 7; ++degree) {
-        if (usedDegrees[(size_t) degree])
-            continue;
-        for (int kind = 0; kind < (int) ccp::ChordKind::count; ++kind) {
-            auto candidate = ccp::HarmonyEngine::buildChord(
-                progression.settings, degree, (ccp::ChordKind) kind, previous, position);
-            if (candidate.noteCount >= 3 && candidate.noteCount <= ccp::maxNotes && !candidate.name.empty())
-                choices.push_back(std::move(candidate));
-        }
-    }
-    return choices;
+std::vector<ccp::Alternative> ChordCodeProProcessor::alternatives(int index) const {
+    return generator.alternatives(getProgression(), index);
 }
 
 std::vector<ccp::Chord> ChordCodeProProcessor::allChordChoices(int position) const {
@@ -265,29 +263,112 @@ std::vector<ccp::Chord> ChordCodeProProcessor::allChordChoices(int position) con
     return choices;
 }
 
-void ChordCodeProProcessor::chooseChord(int position, const ccp::Chord& selected) {
-    const auto current = getProgression();
-    if (position < 0 || position >= current.chordCount)
+void ChordCodeProProcessor::replaceChord(int position, const ccp::Chord& selected) {
+    auto updated = getProgression();
+    if (position < 0 || position >= updated.chordCount)
         return;
-
-    auto updated = current;
+    const auto& old = updated.chords[(size_t) position];
+    auto c = selected;
+    c.start = old.start; c.length = old.length; c.transition = old.transition; c.form = old.form;
+    c.inversion = 0; c.octave = 0; c.edited = false;
     const ccp::Chord* previous = position > 0 ? &updated.chords[(size_t) (position - 1)] : nullptr;
-    updated.chords[(size_t) position] = ccp::HarmonyEngine::rebuild(updated.settings, selected, previous, position);
-    for (int i = position + 1; i < updated.chordCount; ++i)
-        updated.chords[(size_t) i] = ccp::HarmonyEngine::rebuild(
-            updated.settings, updated.chords[(size_t) i], &updated.chords[(size_t) (i - 1)], i);
+    updated.chords[(size_t) position] = ccp::HarmonyEngine::rebuild(updated.settings, c, previous, position);
     ++updated.identity;
     publish(updated);
 }
 
-void ChordCodeProProcessor::auditionChord(int position, const ccp::Chord& chord) {
-    if (position < 0 || position >= ccp::maxChords)
-        return;
-    previewDegree.store(chord.degree, std::memory_order_relaxed);
-    previewKind.store((int) chord.kind, std::memory_order_relaxed);
-    previewRoot.store(chord.root, std::memory_order_relaxed);
-    previewQuality.store(chord.quality, std::memory_order_relaxed);
-    command.store(20 + position, std::memory_order_release);
+void ChordCodeProProcessor::setChordShape(int index, int form, int inversion, int octave) {
+    auto p = getProgression();
+    if (index < 0 || index >= p.chordCount) return;
+    auto c = p.chords[(size_t) index];
+    c.form = juce::jlimit(-1, (int) ccp::Voicing::count - 1, form);
+    c.inversion = juce::jlimit(0, 2, inversion);
+    c.octave = juce::jlimit(-1, 1, octave);
+    c.edited = false;   // a new shape is a new voicing
+    const ccp::Chord* previous = index > 0 ? &p.chords[(size_t) (index - 1)] : nullptr;
+    p.chords[(size_t) index] = ccp::HarmonyEngine::rebuild(p.settings, c, previous, index);
+    ++p.identity;
+    publish(p, false);
+}
+
+void ChordCodeProProcessor::setChordNotes(int index, std::vector<int> notes) {
+    auto p = getProgression();
+    if (index < 0 || index >= p.chordCount) return;
+    std::sort(notes.begin(), notes.end());
+    notes.erase(std::unique(notes.begin(), notes.end()), notes.end());
+    notes.erase(std::remove_if(notes.begin(), notes.end(), [](int n) { return n < 0 || n > 127; }), notes.end());
+    if (notes.empty()) return;
+    if ((int) notes.size() > ccp::maxNotes) notes.resize((size_t) ccp::maxNotes);
+    const auto old = p.chords[(size_t) index];
+    auto c = chordFromNotes(p.settings, notes);
+    // chordFromNotes keeps one note per pitch class: here every note stays as drawn.
+    c.noteCount = (int) notes.size();
+    for (int i = 0; i < c.noteCount; ++i) c.notes[(size_t) i] = notes[(size_t) i];
+    c.start = old.start; c.length = old.length; c.transition = old.transition;
+    c.form = old.form; c.velocity = old.velocity; c.edited = true;
+    c.function = ccp::HarmonyEngine::functionOf(p.settings, c);
+    p.chords[(size_t) index] = c;
+    ++p.identity;
+    publish(p, false);
+}
+
+void ChordCodeProProcessor::moveBoundary(int index, double beat) {
+    auto p = getProgression();
+    if (index < 0 || index + 1 >= p.chordCount) return;
+    auto& a = p.chords[(size_t) index];
+    auto& b = p.chords[(size_t) (index + 1)];
+    const double end = b.start + b.length;
+    beat = juce::jlimit(a.start + 0.5, end - 0.5, beat);
+    if (std::abs(beat - b.start) < 1.0e-6) return;
+    a.length = beat - a.start;
+    b.start = beat;
+    b.length = end - beat;
+    ++p.identity;
+    publish(p, false);
+}
+
+void ChordCodeProProcessor::removeChord(int index) {
+    const auto before = getProgression();
+    auto p = before;
+    if (index < 0 || index >= p.chordCount || p.chordCount <= 1) return;
+    const auto gone = p.chords[(size_t) index];
+    if (index > 0) p.chords[(size_t) (index - 1)].length += gone.length;
+    else { p.chords[1].start = 0.0; p.chords[1].length += gone.length; }
+    for (int i = index; i + 1 < p.chordCount; ++i) p.chords[(size_t) i] = p.chords[(size_t) (i + 1)];
+    --p.chordCount;
+    ++p.identity;
+    retimeLocks(before, p);
+    publish(p);
+}
+
+void ChordCodeProProcessor::splitChord(int index) {
+    const auto before = getProgression();
+    auto p = before;
+    if (index < 0 || index >= p.chordCount || p.chordCount >= ccp::maxChords) return;
+    const auto c = p.chords[(size_t) index];
+    if (c.length < 1.0 - 1.0e-6) return;
+    const double half = std::max(0.5, std::round(c.length) / 2.0);
+    for (int i = p.chordCount; i > index + 1; --i) p.chords[(size_t) i] = p.chords[(size_t) (i - 1)];
+    ++p.chordCount;
+    p.chords[(size_t) index].length = half;
+    // the new half: a chord that leads into the next one (its dominant, or the next diatonic step)
+    const auto& next = p.chords[(size_t) ((index + 2) % p.chordCount)];
+    auto lead = ccp::HarmonyEngine::buildChromaticChord(p.settings, next.root + 7, 2, &p.chords[(size_t) index], index + 1);
+    lead.start = c.start + half;
+    lead.length = c.length - half;
+    lead.transition = true;
+    p.chords[(size_t) (index + 1)] = lead;
+    ++p.identity;
+    retimeLocks(before, p);
+    publish(p);
+}
+
+void ChordCodeProProcessor::auditionChord(const ccp::Chord& chord) {
+    {
+        const juce::SpinLock::ScopedLockType lock(auditionLock);
+        pendingAudition = chord;
+    }
+    command.store(3, std::memory_order_release);
 }
 
 void ChordCodeProProcessor::setKey(int k) {
@@ -297,7 +378,17 @@ void ChordCodeProProcessor::setKey(int k) {
 
 void ChordCodeProProcessor::rebuildForSettings() {
     const auto current = getProgression();
-    publish(generator.generate(settingsFromParams(), &current, lockSnapshot(), current.chordCount));
+    publish(generator.generate(settingsFromParams(), &current, lockSnapshot(), current.bars));
+}
+
+void ChordCodeProProcessor::revoiceForSettings() {
+    auto p = getProgression();
+    const auto s = settingsFromParams();
+    p.settings.voicing = s.voicing;
+    p.settings.richness = s.richness;
+    ccp::HarmonyEngine::revoice(p);
+    ++p.identity;
+    publish(p, false);
 }
 
 void ChordCodeProProcessor::setChoice(const char* id, int value) {
@@ -307,14 +398,13 @@ void ChordCodeProProcessor::setChoice(const char* id, int value) {
 
 void ChordCodeProProcessor::randomize() {
     auto& r = juce::Random::getSystemRandom();
-    // a locked option (cadeado) keeps its value; TOM / ESCALA on AUTOMÁTICO stay automatic and roll in generate()
     if (!isOptionLocked(0) && !isKeyAutomatic()) setChoice("key", r.nextInt(12));
     if (!isOptionLocked(1) && !isScaleAutomatic()) setChoice("scale", r.nextInt((int) ccp::ScaleType::count));
     if (!isOptionLocked(2)) setChoice("style", r.nextInt((int) ccp::Style::count));
     if (!isOptionLocked(3)) setChoice("mood", r.nextInt((int) ccp::Mood::count));
     if (!isOptionLocked(4)) setChoice("complexity", r.nextInt((int) ccp::Complexity::count));
     if (!isOptionLocked(5)) setChoice("tension", r.nextInt((int) ccp::Tension::count));
-    generate(); // Timbre, voicing, rhythm and length intentionally remain unchanged.
+    generate();
 }
 
 void ChordCodeProProcessor::toggleLock(int i) {
@@ -340,10 +430,11 @@ bool ChordCodeProProcessor::restoreHistory(int index) {
     setChoice("complexity", (int) s.complexity);
     setChoice("tension", (int) s.tension);
     setChoice("voicing", (int) s.voicing);
+    setChoice("movement", s.movement);
+    setChoice("richness", s.richness);
     setChoice("rhythm", selected.rhythm);
-    setChoice("length", selected.length);
     setChoice("velocity", selected.velocity);
-    setChoice("groove", selected.groove);
+    for (auto& l : locks) l.store(false);
     publish(selected.progression);
     return true;
 }
@@ -356,7 +447,7 @@ juce::String ChordCodeProProcessor::historyLabel(int index) const {
     const auto& p = history[(size_t) index].progression;
     juce::String text;
     for (int i = 0; i < p.chordCount; ++i) {
-        if (i > 0) text << "  ·  ";
+        if (i > 0) text << "  ";
         text << utf(p.chords[(size_t) i].name.c_str());
     }
     return text;
@@ -373,25 +464,6 @@ double ChordCodeProProcessor::hostBpm() const {
     return (double) *apvts.getRawParameterValue("manualBpm");
 }
 
-void ChordCodeProProcessor::scheduleChord(juce::MidiBuffer& m, const ccp::Chord& c, int chordIndex,
-                                          int64_t chordStart, int64_t chordDuration,
-                                          int64_t blockStart, int64_t blockEnd, ccp::MidiRhythm rhythm,
-                                          double sampleRate) {
-    const int volume = juce::jlimit(0, 100, (int) *apvts.getRawParameterValue("velocity"));
-    const int baseVelocity = juce::jlimit(1, 127, juce::roundToInt((float) volume * 1.27f));
-    const double samplesPerBeat = sampleRate * 60.0 / juce::jmax(20.0, hostBpm());
-    const double lengthBeats = (double) chordDuration / samplesPerBeat;
-    for (const auto& n : ccp::arrangeChord(c, rhythm, lengthBeats, chordIndex, baseVelocity)) {
-        const int note = juce::jlimit(0, 127, n.note);
-        const int64_t noteOn = chordStart + (int64_t) std::llround(n.start * samplesPerBeat);
-        const int64_t noteOff = juce::jmin(chordStart + chordDuration - 1, chordStart + (int64_t) std::llround((n.start + n.length) * samplesPerBeat));
-        if (noteOn >= blockStart && noteOn < blockEnd)
-            m.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8) n.velocity), (int) (noteOn - blockStart));
-        if (noteOff >= blockStart && noteOff < blockEnd && noteOff > noteOn)
-            m.addEvent(juce::MidiMessage::noteOff(1, note), (int) (noteOff - blockStart));
-    }
-}
-
 void ChordCodeProProcessor::setPreviewTimbreIfNeeded() {
     const int t = (int) *apvts.getRawParameterValue("timbre");
     if (t != currentTimbre) {
@@ -400,134 +472,186 @@ void ChordCodeProProcessor::setPreviewTimbreIfNeeded() {
     }
 }
 
-void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::MidiBuffer& incoming) {
+// ---- playing --------------------------------------------------------------------------------
+
+void ChordCodeProProcessor::refreshArrangement(const ccp::Progression& p, const ccp::MidiOptions& o) {
+    const uint64_t optionHash = (uint64_t) o.rhythm | ((uint64_t) o.humanize << 8) | ((uint64_t) o.layer << 12)
+                              | ((uint64_t) o.velocity << 16) | ((uint64_t) std::llround(o.swing * 100.0) << 24) | ((uint64_t) o.style << 40);
+    if (p.identity == arrangementIdentity && optionHash == arrangementOptions) return;
+    arrangementIdentity = p.identity;
+    arrangementOptions = optionHash;
+    arrangement = ccp::arrangeLoop(p, o);
+    arrangementLoop = ccp::loopBeats(p);
+}
+
+void ChordCodeProProcessor::releaseAll(juce::MidiBuffer& out, int at) {
+    for (int i = 0; i < soundingCount; ++i)
+        out.addEvent(juce::MidiMessage::noteOff(1, sounding[(size_t) i].note), at);
+    soundingCount = 0;
+}
+
+// Plays the loop's notes between two points of a timeline that runs on forever (beats); the loop repeats on it.
+void ChordCodeProProcessor::scheduleLoop(juce::MidiBuffer& out, double from, double to, double samplesPerBeat, int numSamples) {
+    auto offsetOf = [&](double beat) { return juce::jlimit(0, juce::jmax(0, numSamples - 1), (int) std::floor((beat - from) * samplesPerBeat)); };
+    // note-offs first, so a note that starts again on the same sample is not cut
+    for (int i = 0; i < soundingCount;) {
+        if (sounding[(size_t) i].offBeat < to) {
+            out.addEvent(juce::MidiMessage::noteOff(1, sounding[(size_t) i].note), offsetOf(sounding[(size_t) i].offBeat));
+            sounding[(size_t) i] = sounding[(size_t) --soundingCount];
+        } else ++i;
+    }
+    const double L = juce::jmax(1.0, arrangementLoop);
+    const auto firstCycle = (int64_t) std::floor(from / L), lastCycle = (int64_t) std::floor(to / L);
+    for (int64_t k = firstCycle; k <= lastCycle; ++k) {
+        for (const auto& n : arrangement) {
+            const double t = (double) k * L + n.start;
+            if (t < from || t >= to) continue;
+            const int note = juce::jlimit(0, 127, n.note);
+            const int at = offsetOf(t);
+            for (int i = 0; i < soundingCount; ++i)
+                if (sounding[(size_t) i].note == note) {
+                    out.addEvent(juce::MidiMessage::noteOff(1, note), at);
+                    sounding[(size_t) i] = sounding[(size_t) --soundingCount];
+                    break;
+                }
+            out.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8) juce::jlimit(1, 127, n.velocity)), at);
+            const double off = t + juce::jmax(0.05, n.length);
+            if (off < to) out.addEvent(juce::MidiMessage::noteOff(1, note), juce::jmin(numSamples - 1, offsetOf(off) + 0));
+            else if (soundingCount < (int) sounding.size()) sounding[(size_t) soundingCount++] = { note, off };
+        }
+    }
+}
+
+void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::MidiBuffer& midi) {
     b.clear();
+    const int numSamples = b.getNumSamples();
     setPreviewTimbreIfNeeded();
     juce::MidiBuffer events;
-    handleKeyboard(incoming, events, b.getNumSamples());
+    handleKeyboard(midi, events, numSamples);
     const int cmd = command.exchange(0);
-    auto p = getProgression();
+    const auto p = getProgression();
+    const auto options = midiOptions();
+    refreshArrangement(p, options);
+    const double bpm = juce::jlimit(20.0, 400.0, hostBpm());
+    const double beatsPerSample = bpm / 60.0 / sr;
+    const double samplesPerBeat = 1.0 / beatsPerSample;
+    const double L = juce::jmax(1.0, arrangementLoop);
 
-    if (cmd == -1 || cmd >= 10) sequenceRunning = false;
-    if (cmd == 1) sequenceRunning = true;
-    if (cmd == -1) {
-        synth.allNotesOff();
-        playing = -1;
-        releaseSamples = (int64_t) std::llround(sr * 0.72);
-        auditionMode = false;
-        customAudition = false;
-    } else if (cmd >= 20) {
-        synth.allNotesOff();
-        releaseSamples = 0;
-        playing = juce::jlimit(0, juce::jmax(0, p.chordCount - 1), cmd - 20);
-        const auto* previous = playing > 0 ? &p.chords[(size_t) (playing - 1)] : nullptr;
-        ccp::Chord requested;
-        requested.degree = previewDegree.load(std::memory_order_relaxed);
-        requested.kind = (ccp::ChordKind) previewKind.load(std::memory_order_relaxed);
-        requested.root = previewRoot.load(std::memory_order_relaxed);
-        requested.quality = previewQuality.load(std::memory_order_relaxed);
-        customPreviewChord = ccp::HarmonyEngine::rebuild(p.settings, requested, previous, playing);
-        customAudition = true;
-        playheadSamples = 0;
-        active.store(playing);
-        auditionMode = true;
-    } else if (cmd >= 10) {
-        synth.allNotesOff();
-        releaseSamples = 0;
-        playing = juce::jlimit(0, juce::jmax(0, p.chordCount - 1), cmd - 10);
-        customAudition = false;
-        playheadSamples = 0;
-        active.store(playing);
-        auditionMode = true;
-    } else if (cmd == 1) {
-        synth.allNotesOff();
-        releaseSamples = 0;
-        playing = 0;
-        customAudition = false;
-        playheadSamples = 0;
-        active.store(0);
-        auditionMode = false;
+    // Where the DAW is: when SYNC is on and the host plays, its timeline drives the loop.
+    bool hostRunning = false;
+    double hostBeat = 0.0;
+    hostTempoKnown = false;
+    if (auto* head = getPlayHead())
+        if (auto pos = head->getPosition()) {
+            hostTempoKnown = pos->getBpm().hasValue();
+            if (*apvts.getRawParameterValue("bpmSync") > 0.5f && pos->getIsPlaying())
+                if (auto ppq = pos->getPpqPosition()) { hostRunning = true; hostBeat = *ppq; }
+        }
+
+    if (cmd == -1) { sequenceRunning = false; auditioning = false; releaseAll(events, 0); releaseSamples = (int64_t) (sr * 0.72); }
+    if (cmd == 1) { releaseAll(events, 0); sequenceRunning = true; internalBeat = 0.0; auditioning = false; }
+    if (cmd == 2 || cmd == 3) {
+        // one chord on its own (a block in the lane, or an alternative in TROCAR POR)
+        sequenceRunning = false;
+        releaseAll(events, 0);
+        ccp::Chord chord;
+        int index = -1;
+        if (cmd == 3) { const juce::SpinLock::ScopedLockType lock(auditionLock); chord = pendingAudition; }
+        else { index = juce::jlimit(0, juce::jmax(0, p.chordCount - 1), auditionIndex.load()); chord = p.chords[(size_t) index]; }
+        auditionNotes = ccp::arrangeChord(chord, ccp::MidiRhythm::straight, juce::jlimit(1.0, 2.0, chord.length), juce::jmax(0, index), options.velocity);
+        ccp::filterLayer(auditionNotes, chord, options.layer);
+        auditionBeat = 0.0;
+        auditioning = true;
+        active.store(index);
     }
 
-    const int beat = juce::jlimit(0, DrumMachine::patternCount - 1, (int) *apvts.getRawParameterValue("beat"));
-    drums.setPattern(beat);
-    // Drum segments for this block: { offset in block, samples, timeline position }.
     struct Segment { int offset; int count; int64_t position; };
     std::array<Segment, 2> beatSegments {};
     int beatSegmentCount = 0;
-    double beatBpm = 120.0;
+    drums.setPattern(juce::jlimit(0, DrumMachine::patternCount - 1, (int) *apvts.getRawParameterValue("beat")));
 
-    if (playing >= 0 && playing < p.chordCount) {
-        const auto options = midiOptions();
-        beatBpm = options.bpm;
-        const int64_t auditionSamples = juce::jmax<int64_t>(1, (int64_t) std::llround(sr * juce::jmax(0.45, 60.0 / options.bpm)));
-        const int64_t blockEnd = playheadSamples + b.getNumSamples();
-        if (auditionMode) {
-            const auto& auditionedChord = customAudition ? customPreviewChord : p.chords[(size_t) playing];
-            scheduleChord(events, auditionedChord, playing, 0, auditionSamples,
-                          playheadSamples, blockEnd, options.rhythm, sr);
-            if (blockEnd >= auditionSamples) {
-                playing = -1;
-                auditionMode = false;
+    if (hostRunning) {
+        if (!wasHostPlaying || std::abs(hostBeat - lastHostBeat) > 0.25) releaseAll(events, 0);   // started or jumped
+        sequenceRunning = false;
+        auditioning = false;
+    } else if (wasHostPlaying) {
+        releaseAll(events, 0);   // the DAW stopped
+    }
+    wasHostPlaying = hostRunning;
+    hostPlaying = hostRunning;
+
+    const bool running = hostRunning || sequenceRunning.load();
+    if (running) {
+        const double from = hostRunning ? hostBeat : internalBeat;
+        const double to = from + numSamples * beatsPerSample;
+        scheduleLoop(events, from, to, samplesPerBeat, numSamples);
+        const double loopPos = std::fmod(std::fmod(from, L) + L, L);
+        position.store(loopPos);
+        int current = 0;
+        for (int i = 0; i < p.chordCount; ++i) if (p.chords[(size_t) i].start <= loopPos + 1.0e-9) current = i;
+        active.store(current);
+        // reference beat, following the loop
+        std::array<int64_t, ccp::maxChords> bassStarts {};
+        std::array<int, ccp::maxChords> bassNotes {};
+        for (int i = 0; i < p.chordCount; ++i) {
+            const auto& chord = p.chords[(size_t) i];
+            bassStarts[(size_t) i] = (int64_t) std::llround(chord.start * samplesPerBeat);
+            bassNotes[(size_t) i] = ((chord.notes[0] % 12) + 12) % 12;
+        }
+        drums.setBassNotes(bassStarts.data(), bassNotes.data(), p.chordCount);
+        const auto loopSamples = (int64_t) std::llround(L * samplesPerBeat);
+        const auto at = (int64_t) std::llround(loopPos * samplesPerBeat);
+        const int first = (int) juce::jlimit<int64_t>(0, numSamples, loopSamples - at);
+        if (first > 0) beatSegments[(size_t) beatSegmentCount++] = { 0, first, at };
+        if (first < numSamples) beatSegments[(size_t) beatSegmentCount++] = { first, numSamples - first, 0 };
+        if (!hostRunning) internalBeat = to;
+        lastHostBeat = hostRunning ? to : -1.0e9;
+    } else {
+        position.store(-1.0);
+        if (auditioning) {
+            const double from = auditionBeat, to = from + numSamples * beatsPerSample;
+            auto offsetOf = [&](double beat) { return juce::jlimit(0, juce::jmax(0, numSamples - 1), (int) std::floor((beat - from) * samplesPerBeat)); };
+            for (const auto& n : auditionNotes) {
+                const int note = juce::jlimit(0, 127, n.note);
+                if (n.start >= from && n.start < to) events.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8) juce::jlimit(1, 127, n.velocity)), offsetOf(n.start));
+                const double off = n.start + n.length;
+                if (off >= from && off < to) events.addEvent(juce::MidiMessage::noteOff(1, note), offsetOf(off));
             }
-            playheadSamples = blockEnd;
+            auditionBeat = to;
+            double end = 0.0;
+            for (const auto& n : auditionNotes) end = juce::jmax(end, n.start + n.length);
+            if (to > end) { auditioning = false; releaseSamples = (int64_t) (sr * 0.72); }
         } else {
-            const int64_t total = juce::jmax<int64_t>(1, chordStartSamples(options, p.chordCount, sr));
-            // REPRODUZIR always loops until PARAR (with or without the reference beat).
-            const bool loop = true;
-            const bool wraps = loop && blockEnd > total;
-            for (int64_t pass : { (int64_t) 0, total }) {
-                if (pass > 0 && !wraps) break;
-                for (int i = 0; i < p.chordCount; ++i) {
-                    const auto start = pass + chordStartSamples(options, i, sr), length = chordLengthSamples(options, i, sr);
-                    if (start < blockEnd && start + length > playheadSamples)
-                        scheduleChord(events, p.chords[(size_t) i], i, start, length, playheadSamples, blockEnd, options.rhythm, sr);
-                }
-            }
-            const int64_t probe = wraps ? (blockEnd - 1) - total : juce::jmin(blockEnd, total) - 1;
-            int current = 0;
-            for (int i = 0; i < p.chordCount; ++i)
-                if (chordStartSamples(options, i, sr) <= probe) current = i;
-            if (playheadSamples < total) active.store(current);
-
-            if (loop) {
-                std::array<int64_t, ccp::maxChords> bassStarts {};
-                std::array<int, ccp::maxChords> bassNotes {};
-                for (int i = 0; i < p.chordCount; ++i) {
-                    const auto& chord = p.chords[(size_t) i];
-                    int lowest = chord.notes[0];
-                    for (int n = 1; n < chord.noteCount; ++n) lowest = juce::jmin(lowest, chord.notes[(size_t) n]);
-                    bassStarts[(size_t) i] = chordStartSamples(options, i, sr);
-                    bassNotes[(size_t) i] = ((lowest % 12) + 12) % 12;
-                }
-                drums.setBassNotes(bassStarts.data(), bassNotes.data(), p.chordCount);
-                const int first = (int) juce::jmin<int64_t>(b.getNumSamples(), juce::jmax<int64_t>(0, total - playheadSamples));
-                if (first > 0) beatSegments[(size_t) beatSegmentCount++] = { 0, first, playheadSamples };
-                if (first < b.getNumSamples()) beatSegments[(size_t) beatSegmentCount++] = { first, b.getNumSamples() - first, 0 };
-                playheadSamples = wraps ? blockEnd - total : blockEnd;
-            } else {
-                if (blockEnd >= total) playing = -1;
-                playheadSamples = blockEnd;
-            }
+            // the chord stays lit while it rings out
+            releaseSamples -= numSamples;
+            if (releaseSamples <= 0) { releaseSamples = 0; active.store(-1); }
         }
     }
 
-    synth.setTempo(hostBpm());
-    synth.render(b, events);
+    // MIDI OUT: the loop (and the keyboard) go to the DAW; what came in was used above.
+    midi.clear();
+    if (*apvts.getRawParameterValue("midiOut") > 0.5f)
+        midi.addEvents(events, 0, numSamples, 0);
+
+    if (*apvts.getRawParameterValue("previewOn") > 0.5f) {
+        synth.setTempo(bpm);
+        synth.render(b, events);
+    } else {
+        juce::MidiBuffer offs;
+        for (const auto m : events) if (m.getMessage().isNoteOff()) offs.addEvent(m.getMessage(), m.samplePosition);
+        synth.render(b, offs);
+        b.clear();
+    }
     const float volume = juce::jlimit(0.0f, 1.0f, *apvts.getRawParameterValue("velocity") / 100.0f);
     const float targetGain = *apvts.getRawParameterValue("previewGain") * volume;
-    b.applyGainRamp(0, b.getNumSamples(), outputGain, targetGain);
+    b.applyGainRamp(0, numSamples, outputGain, targetGain);
     outputGain = targetGain;
     const float beatGain = *apvts.getRawParameterValue("previewGain") * 0.4f;
     if (beatSegmentCount == 0)
-        drums.render(b, 0, b.getNumSamples(), 0, beatBpm, false, beatGain);   // lets the last hits ring out
+        drums.render(b, 0, numSamples, 0, bpm, false, beatGain);
     for (int i = 0; i < beatSegmentCount; ++i)
         drums.render(b, beatSegments[(size_t) i].offset, beatSegments[(size_t) i].count, beatSegments[(size_t) i].position,
-                     beatBpm, true, beatGain);
-    if (playing < 0) {
-        releaseSamples = juce::jmax<int64_t>(0, releaseSamples - b.getNumSamples());
-        if (releaseSamples == 0) active.store(-1);
-    }
+                     bpm, true, beatGain);
 }
 
 bool ChordCodeProProcessor::renderWav(juce::MemoryBlock& destination) {
@@ -536,7 +660,10 @@ bool ChordCodeProProcessor::renderWav(juce::MemoryBlock& destination) {
     const auto options = midiOptions();
     constexpr double rate = 44100.0;
     constexpr int blockSize = 512;
-    const int64_t loop = chordStartSamples(options, p.chordCount, rate);
+    const double samplesPerBeat = rate * 60.0 / options.bpm;
+    const double L = ccp::loopBeats(p);
+    const auto loop = (int64_t) std::llround(L * samplesPerBeat);
+    const auto notes = ccp::arrangeLoop(p, options);
 
     PreviewSynth offline;
     offline.prepare(rate, blockSize);
@@ -544,24 +671,24 @@ bool ChordCodeProProcessor::renderWav(juce::MemoryBlock& destination) {
     offline.setTempo(options.bpm);
     juce::AudioBuffer<float> result(2, (int) loop), chunk(2, blockSize);
     result.clear();
-    for (int64_t position = 0; position < loop * 2; position += blockSize) {
-        const int count = (int) juce::jmin<int64_t>(blockSize, loop * 2 - position);
+    for (int64_t at = 0; at < loop * 2; at += blockSize) {
+        const int count = (int) juce::jmin<int64_t>(blockSize, loop * 2 - at);
         juce::MidiBuffer events;
         for (int pass = 0; pass < 2; ++pass)
-            for (int i = 0; i < p.chordCount; ++i)
-                scheduleChord(events, p.chords[(size_t) i], i, pass * loop + chordStartSamples(options, i, rate),
-                              chordLengthSamples(options, i, rate), position, position + count, options.rhythm, rate);
+            for (const auto& n : notes) {
+                const auto on = (int64_t) std::llround((pass * L + n.start) * samplesPerBeat);
+                const auto off = (int64_t) std::llround((pass * L + n.start + n.length) * samplesPerBeat);
+                if (on >= at && on < at + count) events.addEvent(juce::MidiMessage::noteOn(1, juce::jlimit(0, 127, n.note), (juce::uint8) juce::jlimit(1, 127, n.velocity)), (int) (on - at));
+                if (off >= at && off < at + count) events.addEvent(juce::MidiMessage::noteOff(1, juce::jlimit(0, 127, n.note)), (int) (off - at));
+            }
         chunk.setSize(2, count, false, false, true);
         chunk.clear();
         offline.render(chunk, events);
-        // Keep the second pass only.
-        const int64_t from = juce::jmax(position, loop);
-        if (position + count > loop)
+        const int64_t from = juce::jmax(at, loop);
+        if (at + count > loop)
             for (int c = 0; c < 2; ++c)
-                result.copyFrom(c, (int) (from - loop), chunk, c, (int) (from - position), (int) (position + count - from));
+                result.copyFrom(c, (int) (from - loop), chunk, c, (int) (from - at), (int) (at + count - from));
     }
-
-    // Same level for every timbre and volume setting: peak at -1 dBFS.
     const float peak = result.getMagnitude(0, result.getNumSamples());
     if (!std::isfinite(peak) || peak < 1.0e-5f) return false;
     result.applyGain(0.891f / peak);
@@ -571,20 +698,197 @@ bool ChordCodeProProcessor::renderWav(juce::MemoryBlock& destination) {
     juce::WavAudioFormat wav;
     std::unique_ptr<juce::AudioFormatWriter> writer(wav.createWriterFor(stream.get(), rate, 2, 24, {}, 0));
     if (writer == nullptr) return false;
-    stream.release();   // owned by the writer now
+    stream.release();
     const bool written = writer->writeFromAudioSampleBuffer(result, 0, result.getNumSamples());
-    writer.reset();     // flushes the header into destination
+    writer.reset();
     return written && destination.getSize() > 44;
 }
 
-int64_t ChordCodeProProcessor::chordStartSamples(const ccp::MidiOptions& o, int index, double rate) const {
-    return (int64_t) std::llround(rate * 60.0 / o.bpm * ccp::chordStartBeats(o, index));
+void ChordCodeProProcessor::playSequence() { command.store(1); }
+void ChordCodeProProcessor::stopPreview() { sequenceRunning = false; command.store(-1); }
+void ChordCodeProProcessor::audition(int i) { auditionIndex.store(juce::jlimit(0, ccp::maxChords - 1, i)); command.store(2); }
+
+// ---- sessions -------------------------------------------------------------------------------
+// v5: "5|bars,count,key,scale,style,mood,complexity,tension,voicing,movement,richness,identity|chord;chord;..."
+// chord: degree,root,kind,noteCount,velocity,name,n.n.n,quality,start,length,transition,form,inversion,octave,edited
+
+void ChordCodeProProcessor::persistProgression() {
+    const auto p = getProgression();
+    juce::String s;
+    s << "5|" << p.bars << "," << p.chordCount << "," << p.settings.key << "," << (int) p.settings.scale << "," << (int) p.settings.style
+      << "," << (int) p.settings.mood << "," << (int) p.settings.complexity << "," << (int) p.settings.tension
+      << "," << (int) p.settings.voicing << "," << p.settings.movement << "," << p.settings.richness << "," << (juce::int64) p.identity << "|";
+    for (int i = 0; i < p.chordCount; ++i) {
+        const auto& c = p.chords[(size_t) i];
+        s << c.degree << "," << c.root << "," << (int) c.kind << "," << c.noteCount << "," << c.velocity << ","
+          << juce::String(c.name) << ",";
+        for (int n = 0; n < c.noteCount; ++n)
+            s << c.notes[(size_t) n] << (n + 1 < c.noteCount ? "." : "");
+        s << "," << c.quality << "," << juce::String(c.start, 4) << "," << juce::String(c.length, 4) << "," << (c.transition ? 1 : 0)
+          << "," << c.form << "," << c.inversion << "," << c.octave << "," << (c.edited ? 1 : 0) << ";";
+    }
+    apvts.state.setProperty("progressionV5", s, nullptr);
+    juce::String lockText;
+    for (int i = 0; i < ccp::maxChords; ++i) lockText << (isLocked(i) ? "1" : "0");
+    apvts.state.setProperty("locksV2", lockText, nullptr);
 }
 
-int64_t ChordCodeProProcessor::chordLengthSamples(const ccp::MidiOptions& o, int index, double rate) const {
-    return juce::jmax<int64_t>(1, chordStartSamples(o, index + 1, rate) - chordStartSamples(o, index, rate));
+namespace {
+bool readChord(const juce::StringArray& fields, ccp::Chord& c) {
+    if (fields.size() < 7) return false;
+    c.degree = juce::jlimit(0, 6, fields[0].getIntValue());
+    c.root = ((fields[1].getIntValue() % 12) + 12) % 12;
+    c.kind = (ccp::ChordKind) juce::jlimit(0, (int) ccp::ChordKind::count - 1, fields[2].getIntValue());
+    c.noteCount = juce::jlimit(1, ccp::maxNotes, fields[3].getIntValue());
+    c.velocity = juce::jlimit(1, 127, fields[4].getIntValue());
+    c.name = fields[5].toStdString();
+    const auto notes = juce::StringArray::fromTokens(fields[6], ".", "");
+    if (notes.size() != c.noteCount) return false;
+    for (int n = 0; n < c.noteCount; ++n) c.notes[(size_t) n] = notes[n].getIntValue();
+    c.quality = fields.size() >= 8 ? juce::jlimit(-1, ccp::chromaticQualityCount - 1, fields[7].getIntValue()) : -1;
+    return true;
+}
 }
 
+// 1.x sessions have no timing: the chords get the 1.4 timing (DURAÇÃO and ALTERNÂNCIA), stretched to the nearest 2, 4 or 8 bars.
+bool ChordCodeProProcessor::restoreProgression(double legacyBeatsPerChord, int legacyGroove) {
+    ccp::Progression p;
+    const auto v5 = apvts.state.getProperty("progressionV5").toString();
+    if (v5.isNotEmpty()) {
+        const auto sections = juce::StringArray::fromTokens(v5, "|", "");
+        if (sections.size() != 3 || sections[0] != "5") return false;
+        const auto meta = juce::StringArray::fromTokens(sections[1], ",", "");
+        if (meta.size() < 12) return false;
+        p.bars = meta[0].getIntValue();
+        p.chordCount = juce::jlimit(1, ccp::maxChords, meta[1].getIntValue());
+        p.settings.key = meta[2].getIntValue();
+        p.settings.scale = (ccp::ScaleType) juce::jlimit(0, (int) ccp::ScaleType::count - 1, meta[3].getIntValue());
+        p.settings.style = (ccp::Style) juce::jlimit(0, (int) ccp::Style::count - 1, meta[4].getIntValue());
+        p.settings.mood = (ccp::Mood) juce::jlimit(0, (int) ccp::Mood::count - 1, meta[5].getIntValue());
+        p.settings.complexity = (ccp::Complexity) juce::jlimit(0, (int) ccp::Complexity::count - 1, meta[6].getIntValue());
+        p.settings.tension = (ccp::Tension) juce::jlimit(0, (int) ccp::Tension::count - 1, meta[7].getIntValue());
+        p.settings.voicing = (ccp::Voicing) juce::jlimit(0, (int) ccp::Voicing::count - 1, meta[8].getIntValue());
+        p.settings.movement = juce::jlimit(0, 4, meta[9].getIntValue());
+        p.settings.richness = juce::jlimit(0, 3, meta[10].getIntValue());
+        p.identity = (uint64_t) meta[11].getLargeIntValue();
+        const auto chordTokens = juce::StringArray::fromTokens(sections[2], ";", "");
+        if (chordTokens.size() != p.chordCount) return false;
+        for (int i = 0; i < p.chordCount; ++i) {
+            const auto fields = juce::StringArray::fromTokens(chordTokens[i], ",", "");
+            auto& c = p.chords[(size_t) i];
+            if (fields.size() < 15 || !readChord(fields, c)) return false;
+            c.start = fields[8].getDoubleValue();
+            c.length = fields[9].getDoubleValue();
+            c.transition = fields[10].getIntValue() != 0;
+            c.form = juce::jlimit(-1, (int) ccp::Voicing::count - 1, fields[11].getIntValue());
+            c.inversion = juce::jlimit(0, 2, fields[12].getIntValue());
+            c.octave = juce::jlimit(-1, 1, fields[13].getIntValue());
+            c.edited = fields[14].getIntValue() != 0;
+            c.function = ccp::HarmonyEngine::functionOf(p.settings, c);
+        }
+    } else {
+        // 1.1 - 1.4 ("progressionV2", formats 2 to 4)
+        const auto text = apvts.state.getProperty("progressionV2").toString();
+        const auto sections = juce::StringArray::fromTokens(text, "|", "");
+        if (sections.size() != 3 || (sections[0] != "2" && sections[0] != "3" && sections[0] != "4")) return false;
+        const auto meta = juce::StringArray::fromTokens(sections[1], ",", "");
+        if (meta.size() < 9) return false;
+        p.chordCount = juce::jlimit(2, 8, meta[0].getIntValue());
+        p.settings.key = meta[1].getIntValue();
+        p.settings.scale = (ccp::ScaleType) meta[2].getIntValue();
+        if (sections[0] == "2") {
+            const int oldStyle = meta[3].getIntValue(), oldMood = meta[4].getIntValue();
+            p.settings.style = (ccp::Style) (oldStyle == 13 ? 0 : oldStyle + 1);
+            p.settings.mood = (ccp::Mood) (oldMood == 12 ? 0 : oldMood + 1);
+        } else {
+            p.settings.style = (ccp::Style) meta[3].getIntValue();
+            p.settings.mood = (ccp::Mood) meta[4].getIntValue();
+        }
+        p.settings.complexity = (ccp::Complexity) meta[5].getIntValue();
+        if (sections[0] != "4" && p.settings.complexity == ccp::Complexity::full) p.settings.complexity = ccp::Complexity::automatic;
+        p.settings.tension = (ccp::Tension) meta[6].getIntValue();
+        p.settings.voicing = (ccp::Voicing) meta[7].getIntValue();
+        p.identity = (uint64_t) meta[8].getLargeIntValue();
+        const auto chordTokens = juce::StringArray::fromTokens(sections[2], ";", "");
+        if (chordTokens.size() != p.chordCount) return false;
+        ccp::MidiOptions legacy;
+        legacy.beatsPerChord = legacyBeatsPerChord;
+        legacy.groove = (ccp::Groove) juce::jlimit(0, (int) ccp::Groove::count - 1, legacyGroove);
+        const double total = ccp::legacyChordStartBeats(legacy, p.chordCount);
+        p.bars = total <= 8.0 ? 2 : (total <= 16.0 ? 4 : 8);
+        const double stretch = p.bars * 4.0 / juce::jmax(0.5, total);
+        for (int i = 0; i < p.chordCount; ++i) {
+            auto& c = p.chords[(size_t) i];
+            if (!readChord(juce::StringArray::fromTokens(chordTokens[i], ",", ""), c)) return false;
+            c.start = ccp::legacyChordStartBeats(legacy, i) * stretch;
+            c.length = ccp::legacyChordLengthBeats(legacy, i) * stretch;
+            c.function = ccp::HarmonyEngine::functionOf(p.settings, c);
+        }
+        p.chords[(size_t) (p.chordCount - 1)].length = p.bars * 4.0 - p.chords[(size_t) (p.chordCount - 1)].start;
+    }
+    if (!ccp::HarmonyEngine::valid(p)) return false;
+    slots[0] = slots[1] = p;
+    activeSlot.store(0);
+    setChoice("style", (int) p.settings.style);
+    setChoice("mood", (int) p.settings.mood);
+    resolvedKey.store(p.settings.key);
+    resolvedScale.store((int) p.settings.scale);
+    const auto optionText = apvts.state.getProperty("optionLocks").toString();
+    for (int i = 0; i < optionCount; ++i) optionLocks[(size_t) i].store(i < optionText.length() && optionText[i] == '1');
+    const auto lockText = apvts.state.getProperty("locksV2").toString();
+    for (int i = 0; i < ccp::maxChords; ++i)
+        locks[(size_t) i].store(i < lockText.length() && lockText[i] == '1');
+    persistProgression();
+    return true;
+}
+
+void ChordCodeProProcessor::getStateInformation(juce::MemoryBlock& d) {
+    persistProgression();
+    if (auto xml = apvts.copyState().createXml()) {
+        xml->setAttribute("timbreOrder", 3);
+        xml->setAttribute("complexityOrder", 2);
+        xml->setAttribute("rhythmOrder", 2);
+        copyXmlToBinary(*xml, d);
+    }
+}
+
+void ChordCodeProProcessor::setStateInformation(const void* d, int n) {
+    if (auto xml = getXmlFromBinary(d, n))
+        if (xml->hasTagName(apvts.state.getType())) {
+            const int timbreOrder = xml->getIntAttribute("timbreOrder", 1);
+            const int complexityOrder = xml->getIntAttribute("complexityOrder", 1);
+            const int rhythmOrder = xml->getIntAttribute("rhythmOrder", 1);
+            double legacyBeats = 2.0;
+            int legacyGroove = 0;
+            for (auto* param : xml->getChildWithTagNameIterator("PARAM")) {
+                const auto id = param->getStringAttribute("id");
+                if (id == "timbre" && timbreOrder < 3) {
+                    int old = param->getIntAttribute("value");
+                    if (timbreOrder < 2) old = (old + 1) % 7;
+                    using T = ccp::Timbre;
+                    static constexpr T map[] { T::piano, T::rhodes, T::supersaw, T::organ, T::atmosPad, T::strings, T::piano };
+                    param->setAttribute("value", (int) map[juce::jlimit(0, 6, old)]);
+                }
+                if (id == "complexity" && complexityOrder < 2 && param->getIntAttribute("value") == 3)
+                    param->setAttribute("value", (int) ccp::Complexity::automatic);
+                if (id == "length") { static constexpr double beats[] { 1.0, 2.0, 4.0 }; legacyBeats = beats[juce::jlimit(0, 2, param->getIntAttribute("value"))]; }
+                if (id == "groove") legacyGroove = param->getIntAttribute("value");
+                // 1.4 had 17 grooves and no AUTOMÁTICO; its value stays what it was (the three new grooves come after).
+                (void) rhythmOrder;
+            }
+            xml->removeAttribute("timbreOrder");
+            xml->removeAttribute("complexityOrder");
+            xml->removeAttribute("rhythmOrder");
+            apvts.replaceState(juce::ValueTree::fromXml(*xml));
+            if (!restoreProgression(legacyBeats, legacyGroove)) {
+                slots[0] = generator.generate(settingsFromParams());
+                slots[1] = slots[0];
+            }
+        }
+}
+
+juce::AudioProcessorEditor* ChordCodeProProcessor::createEditor() { return new ChordCodeProEditor(*this); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ChordCodeProProcessor; }
 // ---- MIDI keyboard -------------------------------------------------------------------------
 
 namespace {
@@ -621,9 +925,9 @@ void ChordCodeProProcessor::handleKeyboard(const juce::MidiBuffer& incoming, juc
     if (mode != lastKeyMode) {
         // Release everything the previous mode was holding.
         for (int n = 0; n < 128; ++n)
-            if (soundingCount[(size_t) n] > 0 || heldChordSize[(size_t) n] > 0) out.addEvent(juce::MidiMessage::noteOff(1, n), 0);
+            if (keySounding[(size_t) n] > 0 || heldChordSize[(size_t) n] > 0) out.addEvent(juce::MidiMessage::noteOff(1, n), 0);
         heldChordSize.fill(0);
-        soundingCount.fill(0);
+        keySounding.fill(0);
         lastKeyMode = mode;
     }
     const bool chordMode = mode != (int) KeyMode::notes;
@@ -680,7 +984,7 @@ void ChordCodeProProcessor::handleKeyboard(const juce::MidiBuffer& incoming, juc
         if (message.isNoteOn()) {
             for (int i = 0; i < heldSize; ++i) {   // retrigger of the same key
                 const int n = held[(size_t) i];
-                if (--soundingCount[(size_t) n] <= 0) { soundingCount[(size_t) n] = 0; out.addEvent(juce::MidiMessage::noteOff(1, n), at); }
+                if (--keySounding[(size_t) n] <= 0) { keySounding[(size_t) n] = 0; out.addEvent(juce::MidiMessage::noteOff(1, n), at); }
             }
             int degree = 0;
             if (mode == (int) KeyMode::whiteKeys) {
@@ -697,13 +1001,13 @@ void ChordCodeProProcessor::handleKeyboard(const juce::MidiBuffer& incoming, juc
             for (int i = 0; i < keyboardChordSizes[(size_t) degree]; ++i) {
                 const int n = juce::jlimit(0, 127, keyboardChords[(size_t) degree][(size_t) i] + shift);
                 held[(size_t) heldSize++] = n;
-                if (soundingCount[(size_t) n]++ > 0) out.addEvent(juce::MidiMessage::noteOff(1, n), at);
+                if (keySounding[(size_t) n]++ > 0) out.addEvent(juce::MidiMessage::noteOff(1, n), at);
                 out.addEvent(juce::MidiMessage::noteOn(1, n, message.getVelocity()), at);
             }
         } else {
             for (int i = 0; i < heldSize; ++i) {
                 const int n = held[(size_t) i];
-                if (--soundingCount[(size_t) n] <= 0) { soundingCount[(size_t) n] = 0; out.addEvent(juce::MidiMessage::noteOff(1, n), at); }
+                if (--keySounding[(size_t) n] <= 0) { keySounding[(size_t) n] = 0; out.addEvent(juce::MidiMessage::noteOff(1, n), at); }
             }
             heldSize = 0;
         }
@@ -771,7 +1075,7 @@ ccp::Chord ChordCodeProProcessor::chordFromNotes(const ccp::GenerationSettings& 
     for (int n : notes) if (seen.insert(wrap12(n)).second) kept.push_back(n);
     for (int n : notes) if ((int) kept.size() < 3 && std::find(kept.begin(), kept.end(), n) == kept.end()) kept.push_back(n);
     std::sort(kept.begin(), kept.end());
-    if (kept.size() > 5) kept.resize(5);
+    if ((int) kept.size() > ccp::maxNotes) kept.resize((size_t) ccp::maxNotes);
     chord.noteCount = (int) kept.size();
     for (int i = 0; i < chord.noteCount; ++i) chord.notes[(size_t) i] = kept[(size_t) i];
     chord.velocity = 88;
@@ -793,6 +1097,7 @@ bool ChordCodeProProcessor::applyPendingCapture() {
     }
     auto p = getProgression();
     if (slot >= p.chordCount) return false;
+    const auto original = p.chords[(size_t) slot];
     // Keep the notes exactly as they sounded (same octave and voicing), named by root and quality.
     p.chords[(size_t) slot] = chordFromNotes(p.settings, notes);
     if (degree >= 0 && !notes.empty()) {
@@ -809,163 +1114,14 @@ bool ChordCodeProProcessor::applyPendingCapture() {
         }
     }
     if (p.chords[(size_t) slot].noteCount < 3) return false;
+    {
+        auto& c = p.chords[(size_t) slot];
+        c.start = original.start; c.length = original.length; c.transition = false;
+        c.edited = true; c.function = ccp::HarmonyEngine::functionOf(p.settings, c);
+    }
     ++p.identity;
     publish(p);
     locks[(size_t) slot].store(true);
     persistProgression();
     return true;
 }
-
-void ChordCodeProProcessor::playSequence() { command.store(1); }
-void ChordCodeProProcessor::stopPreview() { sequenceRunning = false; command.store(-1); }
-void ChordCodeProProcessor::audition(int i) { command.store(10 + juce::jlimit(0, ccp::maxChords - 1, i)); }
-
-void ChordCodeProProcessor::persistProgression() {
-    const auto p = getProgression();
-    juce::String s;
-    s << "4|" << p.chordCount << "," << p.settings.key << "," << (int) p.settings.scale << "," << (int) p.settings.style
-      << "," << (int) p.settings.mood << "," << (int) p.settings.complexity << "," << (int) p.settings.tension
-      << "," << (int) p.settings.voicing << "," << (juce::int64) p.identity << "|";
-    for (int i = 0; i < p.chordCount; ++i) {
-        const auto& c = p.chords[(size_t) i];
-        s << c.degree << "," << c.root << "," << (int) c.kind << "," << c.noteCount << "," << c.velocity << ","
-          << juce::String(c.name) << ",";
-        for (int n = 0; n < c.noteCount; ++n)
-            s << c.notes[(size_t) n] << (n + 1 < c.noteCount ? "." : "");
-        s << "," << c.quality << ";";
-    }
-    apvts.state.setProperty("progressionV2", s, nullptr);
-    juce::String lockText;
-    for (int i = 0; i < ccp::maxChords; ++i) lockText << (isLocked(i) ? "1" : "0");
-    apvts.state.setProperty("locksV2", lockText, nullptr);
-}
-
-bool ChordCodeProProcessor::restoreProgression() {
-    auto text = apvts.state.getProperty("progressionV2").toString();
-    if (text.isEmpty()) {
-        const auto legacy = apvts.state.getProperty("progressionV1").toString();
-        const auto oldSections = juce::StringArray::fromTokens(legacy, "|", "");
-        if (oldSections.size() != 3 || oldSections[0] != "1") return false;
-        const auto oldMeta = juce::StringArray::fromTokens(oldSections[1], ",", "");
-        const auto oldChords = juce::StringArray::fromTokens(oldSections[2], ";", "");
-        if (oldMeta.size() < 6 || oldChords.size() != 4) return false;
-        ccp::Progression migrated;
-        migrated.chordCount = 4;
-        migrated.settings.key = oldMeta[0].getIntValue();
-        migrated.settings.scale = (ccp::ScaleType) oldMeta[1].getIntValue();
-        { const int old = oldMeta[2].getIntValue(); migrated.settings.style = (ccp::Style) (old == 13 ? 0 : old + 1); }
-        { const int old = oldMeta[3].getIntValue(); migrated.settings.mood = (ccp::Mood) (old == 12 ? 0 : old + 1); }
-        migrated.settings.complexity = (ccp::Complexity) oldMeta[4].getIntValue();
-        migrated.identity = (uint64_t) oldMeta[5].getLargeIntValue();
-        for (int i = 0; i < 4; ++i) {
-            const auto fields = juce::StringArray::fromTokens(oldChords[i], ",", "");
-            if (fields.size() < 7) return false;
-            auto& c = migrated.chords[(size_t) i];
-            c.degree = fields[0].getIntValue(); c.root = fields[1].getIntValue(); c.kind = (ccp::ChordKind) fields[2].getIntValue();
-            c.noteCount = juce::jlimit(1, ccp::maxNotes, fields[3].getIntValue()); c.velocity = fields[4].getIntValue(); c.name = fields[5].toStdString();
-            const auto notes = juce::StringArray::fromTokens(fields[6], ".", "");
-            if (notes.size() != c.noteCount) return false;
-            for (int n = 0; n < c.noteCount; ++n) c.notes[(size_t) n] = notes[n].getIntValue();
-        }
-        if (!ccp::HarmonyEngine::valid(migrated)) return false;
-        slots[0] = slots[1] = migrated;
-        activeSlot.store(0);
-        persistProgression();
-        return true;
-    }
-    const auto sections = juce::StringArray::fromTokens(text, "|", "");
-    if (sections.size() != 3 || (sections[0] != "2" && sections[0] != "3" && sections[0] != "4"))
-        return false;
-    const auto meta = juce::StringArray::fromTokens(sections[1], ",", "");
-    if (meta.size() < 9)
-        return false;
-    ccp::Progression p;
-    p.chordCount = juce::jlimit(2, ccp::maxChords, meta[0].getIntValue());
-    p.settings.key = meta[1].getIntValue();
-    p.settings.scale = (ccp::ScaleType) meta[2].getIntValue();
-    if (sections[0] == "2") {
-        const int oldStyle = meta[3].getIntValue(), oldMood = meta[4].getIntValue();
-        p.settings.style = (ccp::Style) (oldStyle == 13 ? 0 : oldStyle + 1);
-        p.settings.mood = (ccp::Mood) (oldMood == 12 ? 0 : oldMood + 1);
-    } else {
-        p.settings.style = (ccp::Style) meta[3].getIntValue();
-        p.settings.mood = (ccp::Mood) meta[4].getIntValue();
-    }
-    p.settings.complexity = (ccp::Complexity) meta[5].getIntValue();
-    if (sections[0] != "4" && p.settings.complexity == ccp::Complexity::full) p.settings.complexity = ccp::Complexity::automatic;   // was index 3
-    p.settings.tension = (ccp::Tension) meta[6].getIntValue();
-    p.settings.voicing = (ccp::Voicing) meta[7].getIntValue();
-    p.identity = (uint64_t) meta[8].getLargeIntValue();
-    const auto chordTokens = juce::StringArray::fromTokens(sections[2], ";", "");
-    if (chordTokens.size() != p.chordCount)
-        return false;
-    for (int i = 0; i < p.chordCount; ++i) {
-        const auto fields = juce::StringArray::fromTokens(chordTokens[i], ",", "");
-        if (fields.size() < 7) return false;
-        auto& c = p.chords[(size_t) i];
-        c.degree = fields[0].getIntValue();
-        c.root = fields[1].getIntValue();
-        c.kind = (ccp::ChordKind) fields[2].getIntValue();
-        c.noteCount = juce::jlimit(1, ccp::maxNotes, fields[3].getIntValue());
-        c.velocity = juce::jlimit(1, 127, fields[4].getIntValue());
-        c.name = fields[5].toStdString();
-        const auto notes = juce::StringArray::fromTokens(fields[6], ".", "");
-        if (notes.size() != c.noteCount) return false;
-        for (int n = 0; n < c.noteCount; ++n) c.notes[(size_t) n] = notes[n].getIntValue();
-        c.quality = fields.size() >= 8 ? juce::jlimit(-1, ccp::chromaticQualityCount - 1, fields[7].getIntValue()) : -1;
-    }
-    if (!ccp::HarmonyEngine::valid(p))
-        return false;
-    slots[0] = slots[1] = p;
-    activeSlot.store(0);
-    setChoice("style", (int) p.settings.style);
-    setChoice("mood", (int) p.settings.mood);
-    resolvedKey.store(p.settings.key);
-    resolvedScale.store((int) p.settings.scale);
-    const auto optionText = apvts.state.getProperty("optionLocks").toString();
-    for (int i = 0; i < optionCount; ++i) optionLocks[(size_t) i].store(i < optionText.length() && optionText[i] == '1');
-    const auto lockText = apvts.state.getProperty("locksV2").toString();
-    for (int i = 0; i < ccp::maxChords; ++i)
-        locks[(size_t) i].store(i < lockText.length() && lockText[i] == '1');
-    return true;
-}
-
-void ChordCodeProProcessor::getStateInformation(juce::MemoryBlock& d) {
-    persistProgression();
-    if (auto xml = apvts.copyState().createXml()) {
-        xml->setAttribute("timbreOrder", 3);
-        xml->setAttribute("complexityOrder", 2);
-        copyXmlToBinary(*xml, d);
-    }
-}
-
-void ChordCodeProProcessor::setStateInformation(const void* d, int n) {
-    if (auto xml = getXmlFromBinary(d, n))
-        if (xml->hasTagName(apvts.state.getType())) {
-            // Timbres: before 1.3 the menu ended with PIANO; 1.3 had PIANO RHODES SAW ORGAN PAD VIOLINO FLAUTA; 1.4 has the 19 new ones.
-            const int timbreOrder = xml->getIntAttribute("timbreOrder", 1);
-            const int complexityOrder = xml->getIntAttribute("complexityOrder", 1);
-            for (auto* param : xml->getChildWithTagNameIterator("PARAM")) {
-                const auto id = param->getStringAttribute("id");
-                if (id == "timbre" && timbreOrder < 3) {
-                    int old = param->getIntAttribute("value");
-                    if (timbreOrder < 2) old = (old + 1) % 7;
-                    using T = ccp::Timbre;
-                    static constexpr T map[] { T::piano, T::rhodes, T::supersaw, T::organ, T::atmosPad, T::strings, T::piano };
-                    param->setAttribute("value", (int) map[juce::jlimit(0, 6, old)]);
-                }
-                if (id == "complexity" && complexityOrder < 2 && param->getIntAttribute("value") == 3)
-                    param->setAttribute("value", (int) ccp::Complexity::automatic);
-            }
-            xml->removeAttribute("timbreOrder");
-            xml->removeAttribute("complexityOrder");
-            apvts.replaceState(juce::ValueTree::fromXml(*xml));
-            if (!restoreProgression()) {
-                slots[0] = generator.generate(settingsFromParams());
-                slots[1] = slots[0];
-            }
-        }
-}
-
-juce::AudioProcessorEditor* ChordCodeProProcessor::createEditor() { return new ChordCodeProEditor(*this); }
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ChordCodeProProcessor; }

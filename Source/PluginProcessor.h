@@ -6,6 +6,9 @@
 #include "PreviewSynth.h"
 #include "DrumMachine.h"
 
+// Chord Code 2.0: the loop pattern (2, 4 or 8 bars, up to 16 chords with their own start and length) is the
+// centre. It plays on the built-in synth and goes out as MIDI, either on its own (PLAY) or following the
+// DAW's timeline (SYNC: position from the host's ppq, so the loop lines up with the bars of the project).
 class ChordCodeProProcessor : public juce::AudioProcessor {
 public:
     ChordCodeProProcessor();
@@ -19,7 +22,7 @@ public:
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 2.0; }
     int getNumPrograms() override { return 1; }
@@ -33,82 +36,93 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     ccp::Progression getProgression() const;
     ccp::MidiOptions midiOptions() const;
+    // GROOVE on AUTOMÁTICO plays the genre's own groove.
+    ccp::MidiRhythm effectiveRhythm() const;
+    bool isRhythmAutomatic() const;
+
+    // ---- the loop
     void generate();
     void variation();
-    void continueToEight();
-    void reduceToFour();
-    void setChordCount(int);
+    void setBars(int bars);                       // 2, 4 or 8
     void regenerateChord(int);
-    std::vector<ccp::Chord> chordChoices(int position) const;
+    std::vector<ccp::Alternative> alternatives(int index) const;
     std::vector<ccp::Chord> allChordChoices(int position) const;
-    void chooseChord(int position, const ccp::Chord& chord);
-    void auditionChord(int position, const ccp::Chord& chord);
+    void replaceChord(int index, const ccp::Chord& chord);   // keeps its place and length
+    void setChordShape(int index, int form, int inversion, int octave);
+    // Piano roll edits: the notes are kept as played; the name follows them.
+    void setChordNotes(int index, std::vector<int> notes);
+    // Moves the line between chord `index` and the next one to `beat` (snapped by the editor).
+    void moveBoundary(int index, double beat);
+    // Removes a chord: its time goes to the chord before (or after, for the first).
+    void removeChord(int index);
+    // Splits a chord in two halves (the second half is a new chord that leads into the next).
+    void splitChord(int index);
     void setKey(int);
-    void rebuildForSettings();
+    void rebuildForSettings();       // settings that change the harmony: a new loop with the locks kept
+    void revoiceForSettings();       // FORMA / RIQUEZA: same chords, new voicing
     void randomize();
-    // Cadeados das opções: TOM, ESCALA, ESTILO, VIBE, COMPLEXIDADE, TENSÃO keep their value on ALEATÓRIO (and on GERAR for AUTOMÁTICO).
-    static constexpr int optionCount = 6;
+    static constexpr int optionCount = 6;   // cadeados: TOM, ESCALA, ESTILO, VIBE, COMPLEXIDADE, TENSÃO
     void toggleOptionLock(int);
     bool isOptionLocked(int) const;
     bool isKeyAutomatic() const;
     bool isScaleAutomatic() const;
     int automaticKey() const { return resolvedKey.load(); }
     ccp::ScaleType automaticScale() const { return (ccp::ScaleType) resolvedScale.load(); }
-    // Renders the progression as REPRODUZIR plays it (timbre, rhythm, duration, volume, tempo)
-    // to a 24-bit stereo 44.1 kHz WAV that loops seamlessly: the loop is rendered twice and
-    // the second pass is kept, so the last chord's release wraps onto the start.
-    bool renderWav(juce::MemoryBlock& destination);
-    void playSequence();
-    void stopPreview();
-    // REPRODUZIR loops until PARAR; anything that changes the chords starts it again from the first chord.
-    bool isSequencePlaying() const { return sequenceRunning.load(); }
-    void restartIfPlaying() { if (sequenceRunning.load()) playSequence(); }
-    void audition(int);
-    int activeChord() const { return active.load(); }
-    double hostBpm() const;
     void toggleLock(int);
     bool isLocked(int) const;
     bool restoreHistory(int);
-
-    // MIDI keyboard. In the chord modes each key plays a whole chord of the current key and
-    // scale: "do tom" uses the note you press (snapped to the scale), "teclas brancas" maps
-    // C D E F G A B to degrees I-VII so any key and scale can be played on white keys only.
-    enum class KeyMode { notes, scaleChords, whiteKeys, count };
-    KeyMode keyMode() const { return (KeyMode) (int) *apvts.getRawParameterValue("keyMode"); }
-    // Arms a slot: the next chord played on the MIDI keyboard replaces that slot and locks it.
-    void armCapture(int slot);
-    int armedSlot() const { return captureSlot.load(); }
-    // Called from the editor's timer; applies a finished capture. Returns true if it changed the progression.
-    bool applyPendingCapture();
-    // Exact played notes -> chord with a detected name (exposed for tests).
-    static ccp::Chord chordFromNotes(const ccp::GenerationSettings&, std::vector<int> notes);
     int historySize() const;
     juce::String historyLabel(int) const;
+
+    // ---- playing
+    // Renders the loop as it plays to a 24-bit stereo 44.1 kHz WAV that loops seamlessly.
+    bool renderWav(juce::MemoryBlock& destination);
+    void playSequence();
+    void stopPreview();
+    void togglePlay() { if (isSequencePlaying()) stopPreview(); else playSequence(); }
+    bool isSequencePlaying() const { return sequenceRunning.load() || hostPlaying.load(); }
+    bool isHostDriving() const { return hostPlaying.load(); }
+    void restartIfPlaying() { if (sequenceRunning.load()) playSequence(); }
+    void audition(int);
+    void auditionChord(const ccp::Chord&);
+    int activeChord() const { return active.load(); }
+    // Where the loop is now, in beats from its start (-1 when stopped).
+    double playPosition() const { return position.load(); }
+    double hostBpm() const;
+    bool hostHasTempo() const { return hostTempoKnown.load(); }
+
+    // ---- MIDI keyboard
+    enum class KeyMode { notes, scaleChords, whiteKeys, count };
+    KeyMode keyMode() const { return (KeyMode) (int) *apvts.getRawParameterValue("keyMode"); }
+    void armCapture(int slot);
+    int armedSlot() const { return captureSlot.load(); }
+    bool applyPendingCapture();
+    static ccp::Chord chordFromNotes(const ccp::GenerationSettings&, std::vector<int> notes);
 
 private:
     struct HistoryEntry {
         ccp::Progression progression;
         int rhythm {};
-        int length {};
         int velocity { 100 };
-        int groove {};
     };
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
     ccp::GenerationSettings settingsFromParams() const;
     std::array<bool, ccp::maxChords> lockSnapshot() const;
     void publish(const ccp::Progression&, bool addHistory = true);
     void persistProgression();
-    bool restoreProgression();
-    void scheduleChord(juce::MidiBuffer&, const ccp::Chord&, int chordIndex,
-                       int64_t chordStart, int64_t chordDuration,
-                       int64_t blockStart, int64_t blockEnd, ccp::MidiRhythm, double sampleRate);
+    bool restoreProgression(double legacyBeatsPerChord, int legacyGroove);
     void setPreviewTimbreIfNeeded();
     void handleKeyboard(const juce::MidiBuffer& incoming, juce::MidiBuffer& out, int numSamples);
     void refreshKeyboardChords();
-    int64_t chordStartSamples(const ccp::MidiOptions&, int index, double rate) const;
-    int64_t chordLengthSamples(const ccp::MidiOptions&, int index, double rate) const;
     void setChoice(const char*, int);
     void rollAutomatic(bool force);
+    void retimeLocks(const ccp::Progression& before, const ccp::Progression& after);
+
+    // Audio thread: the loop's notes, rebuilt when the progression or the playing options change.
+    void refreshArrangement(const ccp::Progression&, const ccp::MidiOptions&);
+    void scheduleLoop(juce::MidiBuffer&, double fromBeat, double toBeat, double samplesPerBeat, int numSamples);
+    void releaseAll(juce::MidiBuffer&, int at);
+
     std::atomic<int> resolvedKey { 9 }, resolvedScale { 1 };
     std::array<std::atomic<bool>, optionCount> optionLocks {};
 
@@ -121,15 +135,27 @@ private:
     DrumMachine drums;
     double sr { 44100.0 };
     float outputGain { 0.68f };
-    std::atomic<int> command { 0 }, active { -1 };
-    std::atomic<bool> sequenceRunning { false };
-    std::atomic<int> previewDegree { 0 }, previewKind { 0 }, previewRoot { 0 }, previewQuality { -1 };
-    ccp::Chord customPreviewChord;
-    bool customAudition {};
-    int64_t playheadSamples {};
+    std::atomic<int> command { 0 }, active { -1 }, auditionIndex { 0 };
+    std::atomic<bool> sequenceRunning { false }, hostPlaying { false }, hostTempoKnown { false };
+    std::atomic<double> position { -1.0 };
+
+    juce::SpinLock auditionLock;
+    ccp::Chord pendingAudition;
+
+    // audio thread state
+    std::vector<ccp::ArrangedNote> arrangement;
+    uint64_t arrangementIdentity { ~0ull }, arrangementOptions { ~0ull };
+    double arrangementLoop { 16.0 };
+    struct Sounding { int note; double offBeat; };
+    std::array<Sounding, 256> sounding {};
+    int soundingCount {};
+    double internalBeat {};        // PLAY without the DAW: beats since PLAY
+    double lastHostBeat { -1.0e9 };
+    bool wasHostPlaying {};
+    bool auditioning {};
     int64_t releaseSamples {};
-    int playing { -1 };
-    bool auditionMode {};
+    double auditionBeat {};
+    std::vector<ccp::ArrangedNote> auditionNotes;
     int currentTimbre { -1 };
 
     // Keyboard chord mode (audio thread only).
@@ -137,7 +163,7 @@ private:
     std::array<int, 7> keyboardChordSizes {};
     uint64_t keyboardSettingsHash { ~0ull };
     std::array<std::array<int, ccp::maxNotes>, 128> heldChord {};
-    std::array<int, 128> heldChordSize {}, soundingCount {};
+    std::array<int, 128> heldChordSize {}, keySounding {};
     int lastKeyMode { 0 };
 
     // Chord capture: the audio thread collects, the message thread applies.

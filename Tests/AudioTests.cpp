@@ -5,6 +5,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <set>
+#include <tuple>
 
 static void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -117,33 +118,78 @@ int main(int argc, char** argv) {
         }
         ChordCodeProProcessor processor;
         processor.prepareToPlay(48000, blockSize);
-        for (int count : { 4, 8 }) {
-            processor.setChordCount(count);
+        choice(processor, "rhythm", 0); choice(processor, "humanize", 0);
+        for (int bars : { 4, 8 }) {
+            processor.setBars(bars);
             const auto progression = processor.getProgression();
+            require(progression.bars == bars, "Loop size not applied");
             const auto options = processor.midiOptions();
             const auto bytes = ccp::MidiFile::bytes(progression, options);
             juce::MemoryInputStream stream(bytes.data(), bytes.size(), false);
             juce::MidiFile file;
             require(file.readFrom(stream), "Invalid MIDI export");
             int expected = 0, noteOns = 0;
-            for (int i = 0; i < count; ++i) expected += progression.chords[(size_t) i].noteCount;
+            for (int i = 0; i < progression.chordCount; ++i) expected += progression.chords[(size_t) i].noteCount;
             for (int track = 0; track < file.getNumTracks(); ++track)
                 for (auto* event : *file.getTrack(track)) if (event->message.isNoteOn()) ++noteOns;
             require(noteOns == expected, "MIDI export omitted chords");
+            // PLAY: the loop goes out as MIDI (MIDI OUT) and loops until stopped
             processor.playSequence();
-            for (int block = 0; block < (count * 48000 / blockSize) + 600; ++block) processor.processBlock(audio, midi);
+            int sent = 0;
+            const int loopBlocks = (int) (bars * 4 * 0.5 * 48000 / blockSize);
+            for (int block = 0; block < loopBlocks + 600; ++block) {
+                juce::MidiBuffer out;
+                processor.processBlock(audio, out);
+                for (const auto m : out) if (m.getMessage().isNoteOn() && block < loopBlocks) ++sent;
+            }
+            require(sent == expected, "MIDI OUT did not send every note of the loop once");
             require(processor.activeChord() >= 0 && processor.isSequencePlaying(), "Sequence should loop until stopped");
-            // a new progression restarts the loop from the first chord
             processor.generate(); processor.processBlock(audio, midi);
             require(processor.activeChord() == 0 && processor.isSequencePlaying(), "New chords should restart the loop");
             processor.stopPreview();
             for (int block = 0; block < 600; ++block) processor.processBlock(audio, midi);
             require(processor.activeChord() == -1 && !processor.isSequencePlaying(), "Sequence did not stop");
         }
-        // WAV export: valid 24-bit stereo file, exactly one loop long, normalised, every timbre and rhythm.
-        processor.setChordCount(4);
+        // MIDI OUT off: nothing goes to the DAW
+        {
+            choice(processor, "midiOut", 0);
+            processor.playSequence();
+            int sent = 0;
+            for (int block = 0; block < 400; ++block) { juce::MidiBuffer out; processor.processBlock(audio, out); sent += out.getNumEvents(); }
+            require(sent == 0, "MIDI OUT off still sends");
+            processor.stopPreview(); processor.processBlock(audio, midi);
+            choice(processor, "midiOut", 1);
+        }
+        // SYNC: with the DAW playing, the loop follows its timeline (ppq), bar for bar.
+        {
+            struct Head final : juce::AudioPlayHead {
+                double ppq {}; bool playing { true };
+                juce::Optional<PositionInfo> getPosition() const override {
+                    PositionInfo info; info.setBpm(120.0); info.setPpqPosition(ppq); info.setIsPlaying(playing);
+                    return info;
+                }
+            } head;
+            processor.setBars(4);
+            processor.setPlayHead(&head);
+            const auto prog = processor.getProgression();
+            const int last = prog.chordCount - 1;
+            head.ppq = 16.0 + prog.chords[(size_t) last].start;   // second pass of the loop, last chord
+            juce::MidiBuffer out;
+            processor.processBlock(audio, out);
+            require(processor.isHostDriving() && processor.activeChord() == last, "SYNC did not follow the DAW position");
+            require(std::abs(processor.playPosition() - prog.chords[(size_t) last].start) < 1e-6, "SYNC position");
+            int ons = 0; for (const auto m : out) if (m.getMessage().isNoteOn()) { ++ons; require(m.samplePosition == 0, "Note not on the beat"); }
+            require(ons > 0, "SYNC did not play the chord at its beat");
+            head.playing = false;
+            juce::MidiBuffer stop;
+            processor.processBlock(audio, stop);
+            int offs = 0; for (const auto m : stop) offs += m.getMessage().isNoteOff();
+            require(offs >= ons && !processor.isSequencePlaying(), "Stopping the DAW left notes on");
+            processor.setPlayHead(nullptr);
+        }
+        // WAV export: valid 24-bit stereo file, exactly one loop long, normalised, every timbre and some grooves.
         for (int timbre = 0; timbre < (int) ccp::Timbre::count; ++timbre) {
-            for (int rhythm = 0; rhythm < 4; ++rhythm) {
+            for (int rhythm : { 0, 2, (int) ccp::MidiRhythm::jazzComp, (int) ccp::MidiRhythm::count }) {
                 choice(processor, "timbre", timbre);
                 choice(processor, "rhythm", rhythm);
                 juce::MemoryBlock wavData;
@@ -153,7 +199,7 @@ int main(int argc, char** argv) {
                 require(reader != nullptr, "WAV unreadable");
                 require(reader->numChannels == 2 && reader->bitsPerSample == 24 && (int) reader->sampleRate == 44100, "WAV format");
                 const auto options = processor.midiOptions();
-                const auto expected = (juce::int64) std::llround(44100.0 * 60.0 / options.bpm * options.beatsPerChord) * 4;
+                const auto expected = (juce::int64) std::llround(44100.0 * 60.0 / options.bpm * ccp::loopBeats(processor.getProgression()));
                 require(reader->lengthInSamples == expected, "WAV is not exactly one loop long");
                 juce::AudioBuffer<float> wavAudio(2, (int) reader->lengthInSamples);
                 reader->read(&wavAudio, 0, wavAudio.getNumSamples(), 0, true, true);
@@ -167,20 +213,22 @@ int main(int argc, char** argv) {
         choice(processor, "timbre", 0);
         choice(processor, "rhythm", 0);
 
-        // Groove: LONGO-CURTO keeps the loop length but alternates 1.5x / 0.5x.
+        // Editing: boundaries, notes, shape, split and remove keep a valid loop.
         {
-            auto options = processor.midiOptions();
-            options.beatsPerChord = 2.0;
-            options.groove = ccp::Groove::longShort;
-            require(std::abs(ccp::chordLengthBeats(options, 0) - 3.0) < 1e-9 && std::abs(ccp::chordLengthBeats(options, 1) - 1.0) < 1e-9, "Groove lengths");
-            require(std::abs(ccp::chordStartBeats(options, 2) - 4.0) < 1e-9 && std::abs(ccp::chordStartBeats(options, 4) - 8.0) < 1e-9, "Groove keeps the bar");
-            const auto bytes = ccp::MidiFile::bytes(processor.getProgression(), options);
-            juce::MemoryInputStream stream(bytes.data(), bytes.size(), false);
-            juce::MidiFile file;
-            require(file.readFrom(stream), "Groove MIDI invalid");
-            std::set<int> starts;
-            for (auto* event : *file.getTrack(0)) if (event->message.isNoteOn()) starts.insert((int) event->message.getTimeStamp());
-            require(starts.count(0) && starts.count(3 * 960) && starts.count(4 * 960) && starts.count(7 * 960), "Groove MIDI timing");
+            auto before = processor.getProgression();
+            processor.moveBoundary(0, before.chords[1].start + 0.5);
+            require(ccp::HarmonyEngine::valid(processor.getProgression()), "Boundary move broke the loop");
+            processor.setChordNotes(0, { 48, 60, 64, 67, 71 });
+            const auto edited = processor.getProgression().chords[0];
+            require(edited.edited && edited.noteCount == 5 && edited.name == "Cmaj7", "Edited notes not kept or misnamed");
+            processor.setChordShape(1, (int) ccp::Voicing::drop2, 1, 0);
+            require(processor.getProgression().chords[1].inversion == 1, "Shape not kept");
+            const int n = processor.getProgression().chordCount;
+            processor.splitChord(0);
+            require(processor.getProgression().chordCount == n + 1 && ccp::HarmonyEngine::valid(processor.getProgression()), "Split");
+            processor.removeChord(1);
+            require(processor.getProgression().chordCount == n && ccp::HarmonyEngine::valid(processor.getProgression()), "Remove");
+            require(!processor.alternatives(1).empty(), "No alternatives");
         }
 
         // Chord detection from played notes.
@@ -194,7 +242,7 @@ int main(int argc, char** argv) {
             require(named({ 62, 65, 69, 72 }) == "Dm7", "detect Dm7");
             require(named({ 60, 64, 67, 71 }) == "Cmaj7", "detect Cmaj7");
             require(named({ 69 }) == "Am", "single note -> scale chord");
-            require(ChordCodeProProcessor::chordFromNotes(s, { 60, 64, 67, 71, 74, 77 }).noteCount <= 5, "max five notes");
+            require(ChordCodeProProcessor::chordFromNotes(s, { 60, 64, 67, 71, 74, 77 }).noteCount <= ccp::maxNotes, "max notes");
         }
 
         // MIDI keyboard: chord modes turn one key into a chord; capture fills and locks a slot.
@@ -276,21 +324,21 @@ int main(int argc, char** argv) {
                 juce::FileOutputStream output(folder.getChildFile(name));
                 require(output.openedOk() && juce::PNGImageFormat().writeImageToStream(image, output), "Snapshot failed");
             };
-            ChordCardComponent card;
-            card.setSize(310, 252); card.setChord(processor.getProgression().chords[0]); card.setPlaying(true);
-            save(card, "active-card.png");
-            card.setPlaying(false); card.setArmed(true);
-            save(card, "armed-card.png");
-            {   // Hover explanation, as the timbre box shows it.
-                ProLookAndFeel look;
-                const juce::String text = juce::String::fromUTF8("RHODES: piano elétrico com tremolo, quente e macio (o mesmo do Melody Code). Ótimo para R&B, lo-fi, neo soul e trap melódico.");
-                const auto bounds = look.getTooltipBounds(text, { 10, 10 }, { 0, 0, 800, 400 });
-                juce::Image image(juce::Image::ARGB, bounds.getWidth() * 2, bounds.getHeight() * 2, true);
-                juce::Graphics g(image);
-                g.addTransform(juce::AffineTransform::scale(2.0f));
-                look.drawTooltip(g, text, bounds.getWidth(), bounds.getHeight());
-                juce::FileOutputStream output(folder.getChildFile("tooltip.png"));
-                require(output.openedOk() && juce::PNGImageFormat().writeImageToStream(image, output), "Tooltip snapshot failed");
+            // showcase: genres with their own harmonic rhythm, playing, the playhead mid-loop
+            for (auto [style, mood, name] : { std::tuple { ccp::Style::rnb, ccp::Mood::romantic, "interface-rnb.png" },
+                                              std::tuple { ccp::Style::jazz, ccp::Mood::nostalgic, "interface-jazz.png" },
+                                              std::tuple { ccp::Style::trap, ccp::Mood::dark, "interface-trap.png" } }) {
+                ChordCodeProProcessor show;
+                show.prepareToPlay(48000, blockSize);
+                choice(show, "style", (int) style); choice(show, "mood", (int) mood); choice(show, "movement", 3);
+                choice(show, "key", style == ccp::Style::trap ? 9 : 5);
+                choice(show, "scale", style == ccp::Style::jazz ? 0 : (int) ccp::ScaleType::naturalMinor);
+                choice(show, "bpmSync", 0); choice(show, "manualBpm", 92);
+                show.generate();
+                show.playSequence();
+                for (int block = 0; block < (int) (9.3 * 60.0 / 92.0 * 48000 / blockSize); ++block) show.processBlock(audio, midi);
+                auto ed = std::unique_ptr<juce::AudioProcessorEditor>(show.createEditor());
+                save(*ed, name);
             }
             auto editor = std::unique_ptr<juce::AudioProcessorEditor>(processor.createEditor());
             save(*editor, "interface.png");
@@ -302,12 +350,12 @@ int main(int argc, char** argv) {
                 choice(eight, "complexity", (int) ccp::Complexity::full);
                 eight.toggleOptionLock(2);
                 eight.generate();
-                eight.setChordCount(8);
+                eight.setBars(8);
                 auto ed8 = std::unique_ptr<juce::AudioProcessorEditor>(eight.createEditor());
                 save(*ed8, "interface-8.png");
             }
             for (int width : { 840, 1680 }) {
-                editor->setSize(width, juce::roundToInt(width * 875.0 / 1536.0));
+                editor->setSize(width, juce::roundToInt(width * 990.0 / 1600.0));
                 save(*editor, (juce::String("interface-") + juce::String(width) + ".png").toRawUTF8());
             }
             {
@@ -334,7 +382,6 @@ int main(int argc, char** argv) {
                     choice(demo, "beat", beat);
                     choice(demo, "bpmSync", 0);
                     choice(demo, "manualBpm", beat == 2 ? 130 : beat == 6 ? 124 : beat == 9 ? 130 : beat == 1 || beat == 3 ? 140 : 90);
-                    choice(demo, "length", 2);
                     demo.playSequence();
                     const auto opts = demo.midiOptions();
                     const int total = (int) (44100.0 * 60.0 / opts.bpm * 16.0 * 2.0);

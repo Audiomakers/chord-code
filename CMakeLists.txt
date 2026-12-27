@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ChordCodePro VERSION 1.4.0 LANGUAGES C CXX)
+project(ChordCodePro VERSION 2.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(APPLE)
@@ -12,7 +12,7 @@ if(NOT JUCE_FOUND AND CCP_FETCH_JUCE)
  FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12)
  FetchContent_MakeAvailable(JUCE)
 endif()
-add_library(chordcode_pro_core STATIC Source/Core/Music.cpp Source/Core/Music.h Source/Core/MidiFile.cpp Source/Core/MidiFile.h)
+add_library(chordcode_pro_core STATIC Source/Core/Music.cpp Source/Core/Music.h Source/Core/MidiFile.cpp Source/Core/MidiFile.h Source/Core/Genres.cpp Source/Core/Genres.h)
 target_include_directories(chordcode_pro_core PUBLIC Source)
 target_compile_features(chordcode_pro_core PUBLIC cxx_std_20)
 set_target_properties(chordcode_pro_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -48,7 +48,7 @@ if(TARGET juce::juce_audio_utils)
   VST3_CATEGORIES Instrument Synth
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
-  NEEDS_MIDI_OUTPUT FALSE
+  NEEDS_MIDI_OUTPUT TRUE
   VST3_AUTO_MANIFEST FALSE
   COPY_PLUGIN_AFTER_BUILD FALSE)
  if(APPLE)

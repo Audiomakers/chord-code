@@ -13,13 +13,6 @@ static uint32_t be32(const std::vector<uint8_t>& b, size_t p) {
     return ((uint32_t) b[p] << 24) | ((uint32_t) b[p + 1] << 16) | ((uint32_t) b[p + 2] << 8) | b[p + 3];
 }
 
-static uint64_t signature(const Progression& p) {
-    uint64_t result = (uint64_t) p.chordCount;
-    for (int i = 0; i < p.chordCount; ++i)
-        result = result * 131 + (uint64_t) p.chords[(size_t) i].degree * 17 + (uint64_t) p.chords[(size_t) i].kind;
-    return result;
-}
-
 static bool same(const Progression& a, const Progression& b) {
     if (a.chordCount != b.chordCount) return false;
     for (int i = 0; i < a.chordCount; ++i) {
@@ -69,68 +62,131 @@ int main() {
     base.style = Style::trap;
     base.mood = Mood::dark;
     base.complexity = Complexity::automatic;
+
+    // Same seed, same loops; every loop fills its bars exactly.
     ProgressionGenerator a(42), b(42);
-    for (int i = 0; i < 32; ++i) {
+    for (int i = 0; i < 24; ++i) {
         auto p = a.generate(base), q = b.generate(base);
         assert(same(p, q));
         assert(HarmonyEngine::valid(p));
-        std::set<int> degrees;
-        for (int c = 0; c < 4; ++c) degrees.insert(p.chords[(size_t) c].degree);
-        assert(degrees.size() == 4);
+        assert(p.bars == 4);
     }
 
+    // Every style, loop size and MOVIMENTO gives a valid loop.
+    ProgressionGenerator all(3);
+    for (int st = 0; st < (int) Style::count; ++st)
+        for (int mv = 0; mv <= 4; ++mv)
+            for (int bars : { 2, 4, 8 }) {
+                GenerationSettings s;
+                s.style = (Style) st; s.movement = mv; s.scale = st % 2 ? ScaleType::naturalMinor : ScaleType::major;
+                auto p = all.generate(s, nullptr, {}, bars);
+                assert(HarmonyEngine::valid(p) && p.bars == bars);
+                if (mv == 0) assert(p.chordCount <= bars);                 // PARADO: at most one chord per bar
+                for (int i = 0; i < p.chordCount; ++i) assert(p.chords[(size_t) i].length >= 0.5);
+            }
+
+    // The genre drives the harmonic rhythm: Jazz moves more than Trap, and plays more dominants.
+    {
+        ProgressionGenerator g(11);
+        GenerationSettings trap, jazz;
+        trap.style = Style::trap; jazz.style = Style::jazz;
+        double trapChords = 0, jazzChords = 0;
+        int jazzDominants = 0, trapDominants = 0, jazzSevenths = 0;
+        for (int i = 0; i < 80; ++i) {
+            auto x = g.generate(trap), y = g.generate(jazz);
+            trapChords += x.chordCount; jazzChords += y.chordCount;
+            for (int c = 0; c < x.chordCount; ++c) trapDominants += x.chords[(size_t) c].function == Function::dominant;
+            for (int c = 0; c < y.chordCount; ++c) {
+                jazzDominants += y.chords[(size_t) c].function == Function::dominant;
+                const auto& ch = y.chords[(size_t) c];
+                jazzSevenths += ch.quality >= 0 ? chromaticQualityIntervals(ch.quality).size() >= 4 : ch.kind != ChordKind::triad;
+            }
+        }
+        assert(jazzChords > trapChords * 1.25);
+        assert(jazzDominants > trapDominants);
+        assert(jazzSevenths > (int) (jazzChords * 0.6));
+    }
+
+    // No repeats in a row of generations.
     ProgressionGenerator generator(7);
-    std::set<uint64_t> recent;
+    std::set<std::string> recent;
     for (int i = 0; i < 40; ++i) {
         auto p = generator.generate(base);
         assert(HarmonyEngine::valid(p));
-        assert(recent.insert(signature(p)).second);
+        std::string key;
+        for (int c = 0; c < p.chordCount; ++c) key += p.chords[(size_t) c].name + "@" + std::to_string(p.chords[(size_t) c].start) + " ";
+        assert(recent.insert(key).second);
     }
 
     auto p = generator.generate(base);
     std::array<bool, maxChords> locked {};
     locked[0] = true;
-    locked[2] = true;
     auto lockedVariation = generator.variation(p, locked);
+    assert(HarmonyEngine::valid(lockedVariation));
     assert(lockedVariation.chords[0].notes == p.chords[0].notes);
-    assert(lockedVariation.chords[2].notes == p.chords[2].notes);
+    assert(lockedVariation.chordCount == p.chordCount);
+    for (int i = 0; i < p.chordCount; ++i) assert(lockedVariation.chords[(size_t) i].start == p.chords[(size_t) i].start);
     assert(!same(lockedVariation, p));
 
-    auto extended = generator.continueToEight(p);
-    assert(extended.chordCount == 8 && HarmonyEngine::valid(extended));
-    for (int i = 0; i < 4; ++i) assert(extended.chords[(size_t) i].notes == p.chords[(size_t) i].notes);
-    for (int group = 0; group < 2; ++group) {
-        std::set<int> degrees;
-        for (int i = 0; i < 4; ++i) degrees.insert(extended.chords[(size_t) (group * 4 + i)].degree);
-        assert(degrees.size() == 4);
-    }
-    auto halfBar = generator.generate(base, &p, {}, 2);
-    assert(halfBar.chordCount == 2 && HarmonyEngine::valid(halfBar));
+    // GERAR with a lock keeps the locked chord and the loop's rhythm.
+    auto relocked = generator.generate(base, &p, locked, 4);
+    assert(HarmonyEngine::valid(relocked) && relocked.chords[0].name == p.chords[0].name && relocked.chordCount == p.chordCount);
 
-    std::set<uint64_t> chordVariations;
+    // 4 -> 8 bars keeps the first four bars; 8 -> 2 keeps the start.
+    auto extended = generator.resize(p, 8);
+    assert(extended.bars == 8 && HarmonyEngine::valid(extended));
+    for (int i = 0; i < p.chordCount; ++i) assert(extended.chords[(size_t) i].name == p.chords[(size_t) i].name);
+    auto shorter = generator.resize(extended, 2);
+    assert(shorter.bars == 2 && HarmonyEngine::valid(shorter));
+
+    auto alternatives = generator.alternatives(p, 1);
+    assert(alternatives.size() >= 3);
+    for (const auto& alt : alternatives) assert(alt.chord.name != p.chords[1].name && !alt.reason.empty());
+
+    std::set<std::string> chordVariations;
     auto cursor = p;
-    for (int i = 0; i < 12; ++i) {
+    for (int i = 0; i < 10; ++i) {
         auto next = generator.regenerateChord(cursor, 1);
-        uint64_t choice = (uint64_t) next.chords[1].degree * 100 + (uint64_t) next.chords[1].kind;
-        assert(chordVariations.insert(choice).second);
+        assert(HarmonyEngine::valid(next));
+        assert(next.chords[1].start == p.chords[1].start);
+        chordVariations.insert(next.chords[1].name);
         cursor = next;
+    }
+    assert(chordVariations.size() >= 6);
+
+    // Shape: inversion puts the third in the bass, octave moves everything.
+    {
+        auto c = p.chords[0];
+        c.inversion = 1;
+        auto inv = HarmonyEngine::rebuild(p.settings, c);
+        assert(inv.name.find('/') != std::string::npos);
+        c.inversion = 0; c.octave = 1;
+        auto up = HarmonyEngine::rebuild(p.settings, c), plain = HarmonyEngine::rebuild(p.settings, p.chords[0]);
+        assert(up.notes[0] == plain.notes[0] + 12);
+        auto edited = p.chords[0]; edited.edited = true; edited.notes[0] = 30;
+        assert(HarmonyEngine::rebuild(p.settings, edited).notes[0] == 30);   // hand edits stay
     }
 
     MidiOptions options;
     options.bpm = 128;
-    options.beatsPerChord = 4.0;
     options.velocity = 100;
     auto midi = MidiFile::bytes(extended, options);
     assert(midi.size() > 40);
     assert(std::string(midi.begin(), midi.begin() + 4) == "MThd");
     assert(be32(midi, 4) == 6);
-    assert((midi[8] << 8 | midi[9]) == 0); // MIDI format 0: one track, avoiding duplicate FL pattern lanes.
+    assert((midi[8] << 8 | midi[9]) == 0);
     assert((midi[10] << 8 | midi[11]) == 1);
     assert((midi[12] << 8 | midi[13]) == MidiFile::ppq);
     int expected = 0;
     for (int i = 0; i < extended.chordCount; ++i) expected += extended.chords[(size_t) i].noteCount;
     assert(countStatus(midi, 0x90) == expected);
     assert(countStatus(midi, 0x80) == expected);
+    // layers: the bass alone is one note a chord, the chords alone the rest
+    options.layer = Layer::bass;
+    assert(countStatus(MidiFile::bytes(extended, options), 0x90) == extended.chordCount);
+    options.layer = Layer::chords;
+    assert(countStatus(MidiFile::bytes(extended, options), 0x90) == expected - extended.chordCount);
+    options.layer = Layer::all;
 
     auto bass = MidiFile::basslineBytes(extended, options);
     assert(countStatus(bass, 0x90) == extended.chordCount);
@@ -138,21 +194,14 @@ int main() {
     auto humanized = MidiFile::bytes(extended, options);
     options.rhythm = MidiRhythm::strum;
     auto strummed = MidiFile::bytes(extended, options);
-    options.rhythm = MidiRhythm::arpeggio;
-    options.style = Style::house;
-    auto arpeggio = MidiFile::bytes(extended, options);
-    assert(countStatus(arpeggio, 0x90) >= expected);   // arpeggios cycle through the notes for the whole chord
-    assert(midi != humanized && humanized != strummed && strummed != arpeggio);
+    options.rhythm = MidiRhythm::jazzComp;
+    options.swing = 0.6;
+    auto comp = MidiFile::bytes(extended, options);
+    options.rhythm = MidiRhythm::straight; options.swing = 0.0; options.humanize = 2;
+    auto loose = MidiFile::bytes(extended, options);
+    assert(midi != humanized && humanized != strummed && strummed != comp && loose != midi);
+    // every note of the arranged loop sits inside the loop
+    for (const auto& n : arrangeLoop(extended, options)) assert(n.start >= -0.1 && n.start < loopBeats(extended));
 
-    std::array<int, 7> pop {}, jazz {};
-    ProgressionGenerator popGenerator(11), jazzGenerator(11);
-    GenerationSettings ps, js;
-    ps.style = Style::pop; ps.mood = Mood::fun; ps.complexity = Complexity::simple;
-    js.style = Style::jazz; js.mood = Mood::romantic; js.complexity = Complexity::rich;
-    for (int i = 0; i < 120; ++i) {
-        auto x = popGenerator.generate(ps), y = jazzGenerator.generate(js);
-        for (int c = 0; c < 4; ++c) { ++pop[(size_t) x.chords[(size_t) c].degree]; ++jazz[(size_t) y.chords[(size_t) c].degree]; }
-    }
-    assert(pop != jazz);
     std::cout << "Chord Code core: all tests passed\n";
 }
