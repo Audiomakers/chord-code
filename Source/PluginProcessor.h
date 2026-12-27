@@ -122,13 +122,18 @@ private:
     void refreshArrangement(const ccp::Progression&, const ccp::MidiOptions&);
     void scheduleLoop(juce::MidiBuffer&, double fromBeat, double toBeat, double samplesPerBeat, int numSamples);
     void releaseAll(juce::MidiBuffer&, int at);
+    void trackNotes(const juce::MidiBuffer&);   // which notes this plugin left on (loop, audition, keyboard)
 
     std::atomic<int> resolvedKey { 9 }, resolvedScale { 1 };
     std::array<std::atomic<bool>, optionCount> optionLocks {};
 
     ccp::ProgressionGenerator generator;
-    std::array<ccp::Progression, 2> slots {};
-    std::atomic<int> activeSlot { 0 };
+    // The loop. Written by the UI, read by the audio thread through a try-lock into audioProgression
+    // (two quick edits could otherwise overwrite a copy the audio thread was still reading).
+    ccp::Progression progression {};
+    mutable juce::SpinLock progressionLock;
+    ccp::Progression audioProgression {};
+    void setProgressionNow(const ccp::Progression& p) { const juce::SpinLock::ScopedLockType l(progressionLock); progression = p; }
     std::vector<HistoryEntry> history;
     std::array<std::atomic<bool>, ccp::maxChords> locks {};
     PreviewSynth synth;
@@ -149,6 +154,7 @@ private:
     struct Sounding { int note; double offBeat; };
     std::array<Sounding, 256> sounding {};
     int soundingCount {};
+    std::array<bool, 128> noteIsOn {};   // every note sent and not yet released, so STOP can release all of them
     double internalBeat {};        // PLAY without the DAW: beats since PLAY
     double lastHostBeat { -1.0e9 };
     bool wasHostPlaying {};

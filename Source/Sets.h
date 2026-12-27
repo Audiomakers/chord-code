@@ -33,6 +33,7 @@ public:
     // layer: 0 melody, 1 bass, 2 chords
     void noteOn(int pitch, int velocity, int lengthSamples, int layer);
     void allNotesOff();
+    void panic();   // every voice off at once
     // adds one sample: melody and chords to l/r (they go through the Vibe's effects), the bass to the dry pair
     void render(float& l, float& r, float& dryL, float& dryR);
     int activeVoices() const;

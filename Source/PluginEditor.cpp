@@ -785,12 +785,12 @@ ChordCodeProEditor::ChordCodeProEditor(ChordCodeProProcessor& p) : AudioProcesso
     for (auto* c : { &barsControl, &layerControl }) content.addAndMakeVisible(*c);
 
     content.addAndMakeVisible(roll);
-    roll.onSelect = [this](int i) { select(i); pro.audition(i); };
+    roll.onSelect = [this](int i) { select(i); };   // sound only with play (or OUVIR in the menu)
     roll.onRegenerate = [this](int i) { pro.regenerateChord(i); refresh(); };
     roll.onLock = [this](int i) { pro.toggleLock(i); refresh(); };
     roll.onMenu = [this](int i) { select(i); showBlockMenu(i); };
     roll.onMoveBoundary = [this](int i, double beat) { pro.moveBoundary(i, beat); refresh(); };
-    roll.onSetNotes = [this](int i, std::vector<int> notes) { pro.setChordNotes(i, std::move(notes)); refresh(); pro.audition(i); };
+    roll.onSetNotes = [this](int i, std::vector<int> notes) { pro.setChordNotes(i, std::move(notes)); refresh(); };
 
     playButton.setTooltip(utf("Play / pause do loop. Com SYNC ligado e a DAW tocando, quem manda é a DAW."));
     stopButton.setTooltip(utf("Para o loop e volta para o começo."));
@@ -822,21 +822,20 @@ ChordCodeProEditor::ChordCodeProEditor(ChordCodeProProcessor& p) : AudioProcesso
         const auto c = pro.getProgression().chords[(size_t) selected];
         const int f = (int) forms[i];
         pro.setChordShape(selected, c.form == f ? -1 : f, c.inversion, c.octave);
-        refresh(); pro.audition(selected);
+        refresh();
     };
     inversionControl.items = { "Raiz", utf("1ª"), utf("2ª") };
     inversionControl.setTooltip(utf("INVERSÃO: qual nota fica no baixo. Raiz é a nota que dá nome ao acorde; 1ª põe a terça embaixo, 2ª a quinta."));
-    inversionControl.onSelect = [this](int i) { const auto c = pro.getProgression().chords[(size_t) selected]; pro.setChordShape(selected, c.form, i, c.octave); refresh(); pro.audition(selected); };
+    inversionControl.onSelect = [this](int i) { const auto c = pro.getProgression().chords[(size_t) selected]; pro.setChordShape(selected, c.form, i, c.octave); refresh(); };
     octaveControl.items = { utf("−1"), "0", "+1" };
     octaveControl.setTooltip(utf("OITAVA: sobe ou desce o acorde inteiro uma oitava."));
-    octaveControl.onSelect = [this](int i) { const auto c = pro.getProgression().chords[(size_t) selected]; pro.setChordShape(selected, c.form, c.inversion, i - 1); refresh(); pro.audition(selected); };
+    octaveControl.onSelect = [this](int i) { const auto c = pro.getProgression().chords[(size_t) selected]; pro.setChordShape(selected, c.form, c.inversion, i - 1); refresh(); };
     for (auto* c : { &formControl, &inversionControl, &octaveControl }) content.addAndMakeVisible(*c);
     for (size_t i = 0; i < alternativeRows.size(); ++i) {
         auto& row = alternativeRows[i];
         row.setMouseCursor(juce::MouseCursor::PointingHandCursor);
-        row.setTooltip(utf("TROCAR POR: acordes que cabem neste lugar. Passe o mouse para ouvir, clique para trocar."));
-        row.onPick = [this, i] { if (i < alternatives.size()) { pro.replaceChord(selected, alternatives[i].chord); refresh(); pro.audition(selected); } };
-        row.onListen = [this, i] { if (i < alternatives.size() && !pro.isSequencePlaying()) pro.auditionChord(alternatives[i].chord); };
+        row.setTooltip(utf("TROCAR POR: acordes que cabem neste lugar. Clique para trocar; dê play para ouvir no loop."));
+        row.onPick = [this, i] { if (i < alternatives.size()) { pro.replaceChord(selected, alternatives[i].chord); refresh(); } };
         content.addAndMakeVisible(row);
     }
     grooveField.label = "GROOVE";

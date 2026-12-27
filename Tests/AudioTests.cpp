@@ -108,13 +108,38 @@ int main(int argc, char** argv) {
             for (int block = 0; block < 600; ++block) processor.processBlock(audio, midi);
             require(processor.activeChord() == -1, "Card remained active after silence");
             processor.audition(0);
-            for (int block = 0; block < 70; ++block) processor.processBlock(audio, midi);
-            processor.audition(1); processor.processBlock(audio, midi);
+            auto block1 = [&] { juce::MidiBuffer none; processor.processBlock(audio, none); };   // MIDI OUT must not loop back as input
+            for (int block = 0; block < 70; ++block) block1();
+            processor.audition(1); block1();
             require(processor.activeChord() == 1, "New chord did not become active");
-            processor.stopPreview(); processor.processBlock(audio, midi);
-            require(processor.activeChord() == 1, "Stop discarded release highlight");
-            for (int block = 0; block < 600; ++block) processor.processBlock(audio, midi);
-            require(processor.activeChord() == -1, "Stopped preview stuck active");
+            processor.stopPreview(); block1();
+            require(processor.activeChord() == -1, "Stop must clear the highlight at once");
+            block1();
+            require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "STOP must silence at once, tails included");
+        }
+        // Nothing sounds without play; STOP releases everything, also a chord cut short by another one or by play.
+        {
+            ChordCodeProProcessor processor;
+            processor.prepareToPlay(48000, blockSize);
+            std::array<int, 128> balance {};
+            auto run = [&](int blocks) {
+                for (int block = 0; block < blocks; ++block) {
+                    juce::MidiBuffer out; processor.processBlock(audio, out);
+                    for (const auto m : out) { const auto& msg = m.getMessage(); if (msg.isNoteOn()) ++balance[(size_t) msg.getNoteNumber()]; else if (msg.isNoteOff()) balance[(size_t) msg.getNoteNumber()] = 0; }
+                }
+            };
+            run(200);
+            require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "Sound without play");
+            for (int t = 0; t < (int) ccp::Timbre::count; ++t) { choice(processor, "timbre", t); run(3); require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "Changing the timbre made sound"); }
+            choice(processor, "complexity", 2); processor.rebuildForSettings(); choice(processor, "voicing", 2); processor.revoiceForSettings(); run(20);
+            require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "Changing a setting made sound");
+            processor.audition(0); run(5); processor.audition(1); run(5); processor.playSequence(); run(300);
+            processor.audition(2); run(3); processor.playSequence(); run(500);
+            processor.stopPreview(); run(2);
+            require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "STOP left sound");
+            for (int n = 0; n < 128; ++n) require(balance[(size_t) n] == 0, "A note was left on after STOP");
+            run(400);
+            require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "Sound came back after STOP");
         }
         ChordCodeProProcessor processor;
         processor.prepareToPlay(48000, blockSize);

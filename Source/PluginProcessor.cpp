@@ -61,8 +61,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordCodeProProcessor::layou
 ChordCodeProProcessor::ChordCodeProProcessor()
     : AudioProcessor(BusesProperties().withOutput(utf("Saída"), juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "ChordCodeProState", layout()), generator() {
-    slots[0] = generator.generate(settingsFromParams());
-    slots[1] = slots[0];
+    setProgressionNow(generator.generate(settingsFromParams()));
     arrangement.reserve(1024);
     auditionNotes.reserve(64);
     persistProgression();
@@ -141,7 +140,8 @@ bool ChordCodeProProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
 }
 
 ccp::Progression ChordCodeProProcessor::getProgression() const {
-    return slots[(size_t) activeSlot.load(std::memory_order_acquire)];
+    const juce::SpinLock::ScopedLockType l(progressionLock);
+    return progression;
 }
 
 void ChordCodeProProcessor::publish(const ccp::Progression& p, bool addHistory) {
@@ -157,9 +157,7 @@ void ChordCodeProProcessor::publish(const ccp::Progression& p, bool addHistory) 
                 history.resize(12);
         }
     }
-    const int next = 1 - activeSlot.load(std::memory_order_relaxed);
-    slots[(size_t) next] = p;
-    activeSlot.store(next, std::memory_order_release);
+    setProgressionNow(p);
     persistProgression();
 }
 
@@ -469,6 +467,8 @@ void ChordCodeProProcessor::setPreviewTimbreIfNeeded() {
     const int t = (int) *apvts.getRawParameterValue("timbre");
     if (t != currentTimbre) {
         synth.setTimbre((ccp::Timbre) t);
+        // stopped: nothing may ring on with the new sound
+        if (!sequenceRunning.load() && !hostPlaying.load() && !auditioning) synth.panic();
         currentTimbre = t;
     }
 }
@@ -485,10 +485,19 @@ void ChordCodeProProcessor::refreshArrangement(const ccp::Progression& p, const 
     arrangementLoop = ccp::loopBeats(p);
 }
 
+// Releases every note this plugin left on: the loop's, a chord being auditioned and the keyboard's.
 void ChordCodeProProcessor::releaseAll(juce::MidiBuffer& out, int at) {
-    for (int i = 0; i < soundingCount; ++i)
-        out.addEvent(juce::MidiMessage::noteOff(1, sounding[(size_t) i].note), at);
+    for (int n = 0; n < 128; ++n)
+        if (noteIsOn[(size_t) n]) { out.addEvent(juce::MidiMessage::noteOff(1, n), at); noteIsOn[(size_t) n] = false; }
     soundingCount = 0;
+}
+
+void ChordCodeProProcessor::trackNotes(const juce::MidiBuffer& events) {
+    for (const auto m : events) {
+        const auto& msg = m.getMessage();
+        if (msg.isNoteOn()) noteIsOn[(size_t) msg.getNoteNumber()] = true;
+        else if (msg.isNoteOff()) noteIsOn[(size_t) msg.getNoteNumber()] = false;
+    }
 }
 
 // Plays the loop's notes between two points of a timeline that runs on forever (beats); the loop repeats on it.
@@ -530,7 +539,11 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
     juce::MidiBuffer events;
     handleKeyboard(midi, events, numSamples);
     const int cmd = command.exchange(0);
-    const auto p = getProgression();
+    {
+        const juce::SpinLock::ScopedTryLockType l(progressionLock);   // never wait on the UI
+        if (l.isLocked()) audioProgression = progression;
+    }
+    const auto& p = audioProgression;
     const auto options = midiOptions();
     refreshArrangement(p, options);
     const double bpm = juce::jlimit(20.0, 400.0, hostBpm());
@@ -549,7 +562,8 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
                 if (auto ppq = pos->getPpqPosition()) { hostRunning = true; hostBeat = *ppq; }
         }
 
-    if (cmd == -1) { sequenceRunning = false; auditioning = false; releaseAll(events, 0); releaseSamples = (int64_t) (sr * 0.72); }
+    bool hardStop = false;   // STOP: silent within a few milliseconds, tails included
+    if (cmd == -1) { sequenceRunning = false; auditioning = false; releaseAll(events, 0); releaseSamples = 0; active.store(-1); hardStop = true; }
     if (cmd == 1) { releaseAll(events, 0); sequenceRunning = true; internalBeat = 0.0; auditioning = false; }
     if (cmd == 2 || cmd == 3) {
         // one chord on its own (a block in the lane, or an alternative in TROCAR POR)
@@ -577,6 +591,9 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
         auditioning = false;
     } else if (wasHostPlaying) {
         releaseAll(events, 0);   // the DAW stopped
+        hardStop = true;
+        releaseSamples = 0;
+        active.store(-1);
     }
     wasHostPlaying = hostRunning;
     hostPlaying = hostRunning;
@@ -629,6 +646,7 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
         }
     }
 
+    trackNotes(events);
     // MIDI OUT: the loop (and the keyboard) go to the DAW; what came in was used above.
     midi.clear();
     if (*apvts.getRawParameterValue("midiOut") > 0.5f)
@@ -653,6 +671,14 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
     for (int i = 0; i < beatSegmentCount; ++i)
         drums.render(b, beatSegments[(size_t) i].offset, beatSegments[(size_t) i].count, beatSegments[(size_t) i].position,
                      bpm, true, beatGain);
+    if (hardStop) {
+        // a 3 ms fade so it does not click, then silence and no tail
+        const int fade = juce::jmin(numSamples, juce::jmax(1, (int) (sr * 0.003)));
+        b.applyGainRamp(0, fade, 1.0f, 0.0f);
+        if (numSamples > fade) b.clear(fade, numSamples - fade);
+        synth.panic();
+        drums.stop();
+    }
 }
 
 bool ChordCodeProProcessor::renderWav(juce::MemoryBlock& destination) {
@@ -828,8 +854,7 @@ bool ChordCodeProProcessor::restoreProgression(double legacyBeatsPerChord, int l
         p.chords[(size_t) (p.chordCount - 1)].length = p.bars * 4.0 - p.chords[(size_t) (p.chordCount - 1)].start;
     }
     if (!ccp::HarmonyEngine::valid(p)) return false;
-    slots[0] = slots[1] = p;
-    activeSlot.store(0);
+    setProgressionNow(p);
     setChoice("style", (int) p.settings.style);
     setChoice("mood", (int) p.settings.mood);
     resolvedKey.store(p.settings.key);
@@ -882,8 +907,7 @@ void ChordCodeProProcessor::setStateInformation(const void* d, int n) {
             xml->removeAttribute("rhythmOrder");
             apvts.replaceState(juce::ValueTree::fromXml(*xml));
             if (!restoreProgression(legacyBeats, legacyGroove)) {
-                slots[0] = generator.generate(settingsFromParams());
-                slots[1] = slots[0];
+                setProgressionNow(generator.generate(settingsFromParams()));
             }
         }
 }
@@ -910,7 +934,7 @@ ccp::ChordKind keyboardKind(const ccp::GenerationSettings& s) {
 void ChordCodeProProcessor::refreshKeyboardChords() {
     const auto s = settingsFromParams();
     const uint64_t hash = (uint64_t) s.key | ((uint64_t) s.scale << 4) | ((uint64_t) s.complexity << 8)
-                        | ((uint64_t) s.voicing << 12) | ((uint64_t) s.style << 16) | ((uint64_t) s.mood << 24);
+                        | ((uint64_t) s.voicing << 12) | ((uint64_t) s.style << 16) | ((uint64_t) s.mood << 24) | ((uint64_t) s.richness << 32);
     if (hash == keyboardSettingsHash) return;
     keyboardSettingsHash = hash;
     const auto kind = keyboardKind(s);

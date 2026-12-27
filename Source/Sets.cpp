@@ -300,6 +300,8 @@ void Sets::allNotesOff() {
     for (auto& v : voices) if (v.active) { v.releasing = true; v.kill = coef(0.03f, sr); }
 }
 
+void Sets::panic() { for (auto& v : voices) v.active = false; }
+
 int Sets::activeVoices() const {
     int n = 0;
     for (const auto& v : voices) n += v.active ? 1 : 0;
