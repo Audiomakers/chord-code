@@ -3,6 +3,8 @@
 #include "Core/Genres.h"
 #include <cmath>
 #include <set>
+#include <algorithm>
+#include <iterator>
 
 namespace {
 juce::String utf(const char* s) { return juce::String::fromUTF8(s); }
@@ -54,6 +56,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordCodeProProcessor::layou
     p.push_back(std::make_unique<juce::AudioParameterChoice>("layer", "Camada",
         juce::StringArray { "TUDO", "ACORDES", "BAIXO" }, 0));
     p.push_back(std::make_unique<juce::AudioParameterBool>("midiOut", "MIDI Out", true));
+    p.push_back(std::make_unique<juce::AudioParameterChoice>("link", "Link",
+        juce::StringArray { "DESLIGADO", "CANAL 1", "CANAL 2", "CANAL 3", "CANAL 4" }, 0));
     p.push_back(std::make_unique<juce::AudioParameterBool>("previewOn", utf("Som de prévia"), true));
     // FX page and MASTER (27/12)
     const FxSettings dry;
@@ -83,9 +87,11 @@ ChordCodeProProcessor::ChordCodeProProcessor()
     arrangement.reserve(1024);
     auditionNotes.reserve(64);
     persistProgression();
+    startTimer(400);
 }
 
 ChordCodeProProcessor::~ChordCodeProProcessor() {
+    stopTimer();
     command.store(-1);
     synth.allNotesOff();
 }
@@ -1217,4 +1223,88 @@ bool ChordCodeProProcessor::applyPendingCapture() {
     locks[(size_t) slot].store(true);
     persistProgression();
     return true;
+}
+
+// ---- LINK --------------------------------------------------------------------------------------
+namespace {
+juce::String linkDegree(const ccp::Chord& chord, int key) {
+    static const char* numerals[] { "I", "II", "III", "IV", "V", "VI", "VII" };
+    static const char* chromatic[] { "I", "bII", "II", "bIII", "III", "IV", "#IV", "V", "bVI", "VI", "bVII", "VII" };
+    auto numeral = chord.quality >= 0 ? juce::String(chromatic[(size_t) (((chord.root - key) % 12 + 12) % 12)])
+                                      : juce::String(numerals[(size_t) juce::jlimit(0, 6, chord.degree)]);
+    auto suffix = juce::String::fromUTF8(chord.name.c_str()).substring(1);
+    if (suffix.startsWithChar('#') || suffix.startsWithChar('b')) suffix = suffix.substring(1);
+    if (suffix.startsWith("dim") || suffix.startsWith("m7b5")) return numeral.toLowerCase() + juce::String::fromUTF8("°");
+    if (suffix.startsWithChar('m') && ! suffix.startsWith("maj")) return numeral.toLowerCase();
+    return numeral;
+}
+}
+
+AudioMakersLink::LinkState ChordCodeProProcessor::linkState() const {
+    static const char* pitch[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    static const char* scaleIds[] { "major", "naturalMinor", "harmonicMinor", "melodicMinor", "dorian", "phrygian", "lydian", "mixolydian", "phrygianDominant" };
+    static_assert(std::size(scaleIds) == (size_t) ccp::ScaleType::count);
+    const auto p = getProgression();
+    AudioMakersLink::LinkState s;
+    s.source = "Chord Code";
+    s.sourceVersion = JucePlugin_VersionString;
+    s.instance = linkInstance;
+    s.updated = juce::Time::currentTimeMillis();
+    {
+        const juce::SpinLock::ScopedLockType l(progressionLock);
+        s.serial = (juce::int64) progressionSerial;
+    }
+    s.key = ((p.settings.key % 12) + 12) % 12;
+    s.keyName = pitch[s.key];
+    s.scale = scaleIds[(size_t) p.settings.scale];
+    s.scaleName = juce::String::fromUTF8(ccp::scaleName(p.settings.scale));
+    for (int n : ccp::HarmonyEngine::scaleNotes(s.key, p.settings.scale)) s.scaleNotes.push_back(((n % 12) + 12) % 12);
+    s.bpm = hostBpm();
+    s.bars = p.bars;
+    s.beatsPerBar = 4;
+    s.loopBeats = ccp::loopBeats(p);
+    s.style = juce::String::fromUTF8(ccp::styleName(p.settings.style));
+    s.mood = juce::String::fromUTF8(ccp::moodName(p.settings.mood));
+    for (int i = 0; i < p.chordCount; ++i) {
+        const auto& c = p.chords[(size_t) i];
+        AudioMakersLink::LinkChord lc;
+        lc.start = c.start; lc.length = c.length;
+        lc.name = juce::String::fromUTF8(c.name.c_str());
+        lc.root = ((c.root % 12) + 12) % 12;
+        for (int n = 0; n < c.noteCount; ++n) lc.notes.push_back(c.notes[(size_t) n]);
+        std::sort(lc.notes.begin(), lc.notes.end());
+        lc.bass = lc.notes.empty() ? 0 : lc.notes.front();
+        lc.degree = linkDegree(c, s.key);
+        lc.function = c.function == ccp::Function::tonic ? "tonic" : c.function == ccp::Function::subdominant ? "subdominant" : "dominant";
+        s.chords.push_back(std::move(lc));
+    }
+    return s;
+}
+
+void ChordCodeProProcessor::publishLinkNow() {
+    const int channel = linkChannel();
+    if (channel <= 0) return;
+    const auto s = linkState();
+    if (AudioMakersLink::write(channel, s)) {
+        ++linkWriteCount;
+        linkSerial = (uint64_t) s.serial;
+        linkLastChannel = channel;
+        linkLastBpm = s.bpm;
+        linkLastWrite = s.updated;
+    }
+}
+
+// Message thread, every 400 ms: writes when the loop, the BPM or the channel changed, and every 5 s so a
+// listener can tell the sender is still open (the "updated" field).
+void ChordCodeProProcessor::timerCallback() {
+    const int channel = linkChannel();
+    if (channel <= 0) { linkLastChannel = 0; return; }
+    uint64_t serial;
+    {
+        const juce::SpinLock::ScopedLockType l(progressionLock);
+        serial = progressionSerial;
+    }
+    const auto now = juce::Time::currentTimeMillis();
+    if (serial != linkSerial || channel != linkLastChannel || std::abs(hostBpm() - linkLastBpm) > 0.01 || now - linkLastWrite > 5000)
+        publishLinkNow();
 }

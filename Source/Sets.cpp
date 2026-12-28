@@ -1,6 +1,7 @@
 #include "Sets.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <BinaryData.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -8,7 +9,7 @@ namespace {
 constexpr double twoPi = 6.283185307179586;
 constexpr float pi = 3.14159265f;
 
-enum class Osc { none, sine, tri, saw, square, supersaw, fm, additive, pluck, piano };
+enum class Osc { none, sine, tri, saw, square, supersaw, fm, additive, pluck, piano, pulse };
 enum class Filter { none, lp12, lp24, bp, hp };
 struct Partial { float ratio, level, decay; };   // decay: seconds to -60 dB, 0 = holds
 
@@ -78,6 +79,12 @@ struct Sets::Patch {
     const char* stack = nullptr; float stackDb = 0.0f, stackSemi = 0.0f;     // a second patch played with every note
     const char* stack2 = nullptr; float stack2Db = 0.0f, stack2Semi = 0.0f;
     float pump = 0.0f, pumpRate = 1.5f;   // sidechain-style duck at every cycle from the note start
+    // chip sounds: pulse = square with its own duty (0.5 square, 0.25 and 0.125 the classic thin NES / Game Boy
+    // waves); bits quantizes the voice (4 = 16 steps); holdHz holds each sample (an old console's low rate);
+    // arpRate cycles the notes of a chord one at a time, so a chord plays as a fast arpeggio (steps per second)
+    float duty = 0.5f;
+    int bits = 0; float holdHz = 0.0f;
+    float arpRate = 0.0f;
 };
 
 namespace {
@@ -262,17 +269,22 @@ float square(double ph, double dt) {
     double ph2 = ph + 0.5; if (ph2 >= 1.0) ph2 -= 1.0;
     return (ph < 0.5 ? 1.0f : -1.0f) + blep(ph, dt) - blep(ph2, dt);
 }
+float pulse(double ph, double dt, float duty) {
+    double ph2 = ph + 1.0 - duty; if (ph2 >= 1.0) ph2 -= 1.0;
+    return (ph < duty ? 1.0f : -1.0f) + blep(ph, dt) - blep(ph2, dt) - (2.0f * duty - 1.0f);   // no DC
+}
 float tri(double ph) { return (float) (ph < 0.5 ? 4.0 * ph - 1.0 : 3.0 - 4.0 * ph); }
 void advance(double& ph, double inc) { ph += inc; ph -= std::floor(ph); }
 float coef(float seconds, double sr) { return std::exp(-6.9f / (juce::jmax(0.0005f, seconds) * (float) sr)); }   // -60 dB in `seconds`
 float white(uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) (int32_t) s * (1.0f / 2147483648.0f); }
 
-float basic(Osc o, double ph, double dt) {
+float basic(Osc o, double ph, double dt, float duty = 0.5f) {
     switch (o) {
         case Osc::sine: return (float) std::sin(twoPi * ph);
         case Osc::tri: return tri(ph);
         case Osc::saw: case Osc::supersaw: return saw(ph, dt);
         case Osc::square: return square(ph, dt);
+        case Osc::pulse: return pulse(ph, dt, duty);
         default: return 0.0f;
     }
 }
@@ -380,6 +392,19 @@ void Sets::start(Voice& v, const Patch& p, int pitch, float vel, int length, int
     if (layer == 2) { panFlip ^= 1; pan = panFlip ? 0.2f : -0.2f; }
     v.panL = std::sqrt(0.5f * (1.0f - pan)); v.panR = std::sqrt(0.5f * (1.0f + pan));
 
+    v.holdPh = 1.0f; v.holdL = v.holdR = 0.0f;
+    v.arpSlot = 0; v.arpCount = 1; v.arpT0 = clock; v.arpGate = 1.0f;
+    if (p.arpRate > 0.0f) {   // the notes of one chord (started together) share one arpeggio, lowest note first
+        Voice* group[16] {}; int n = 0;
+        for (auto& o : voices)
+            if (&o != &v && o.active && !o.releasing && o.p == &p && o.layer == layer && clock - o.arpT0 < (int64_t) (0.08 * sr) && n < 15) group[n++] = &o;
+        if (n > 0) {
+            group[n++] = &v;
+            std::sort(group, group + n, [](const Voice* a, const Voice* b) { return a->pitch < b->pitch; });
+            const int64_t t0 = std::min_element(group, group + n, [](const Voice* a, const Voice* b) { return a->arpT0 < b->arpT0; })[0]->arpT0;
+            for (int i = 0; i < n; ++i) { group[i]->arpSlot = i; group[i]->arpCount = n; group[i]->arpT0 = t0; }
+        }
+    }
     v.zone = -1;
     if (p.osc1 == Osc::piano) {   // nearest recorded note in the velocity layer
         const int wanted = vel > 0.63f ? 1 : 0;
@@ -485,7 +510,7 @@ void Sets::renderVoice(Voice& v, float& outL, float& outR) {
             for (int i = 0; i < n; ++i) {
                 const float pos = n > 1 ? 2.0f * (float) i / (float) (n - 1) - 1.0f : 0.0f;   // -1 .. 1
                 const double inc = dt * std::pow(2.0, p.detune * pos / 1200.0);
-                const float s = basic(p.osc1, v.ph[0][i], inc);
+                const float s = basic(p.osc1, v.ph[0][i], inc, p.duty);
                 advance(v.ph[0][i], inc);
                 const float pr = 0.5f + 0.5f * pos * p.width;
                 sl += s * (1.0f - pr); sr2 += s * pr;
@@ -498,7 +523,7 @@ void Sets::renderVoice(Voice& v, float& outL, float& outR) {
     if (p.osc2 != Osc::none) {
         const double inc = dt * std::pow(2.0, (p.semi2 * 100.0 + p.detune2) / 1200.0);
         if (inc < 0.45) {
-            const float s = basic(p.osc2, v.ph[1][0], inc) * p.level2;
+            const float s = basic(p.osc2, v.ph[1][0], inc, p.osc2 == Osc::pulse ? juce::jmax(0.0625f, p.duty * 0.5f) : 0.5f) * p.level2;
             advance(v.ph[1][0], inc);
             l += s; r += s;
         }
@@ -537,6 +562,21 @@ void Sets::renderVoice(Voice& v, float& outL, float& outR) {
         const float d = 1.0f + p.drive * 5.0f, n = 1.0f / std::tanh(d);
         l = std::tanh(l * d) * n; r = std::tanh(r * d) * n;
     }
+    if (p.holdHz > 0.0f) {   // sample and hold at the console's rate
+        v.holdPh += p.holdHz / (float) sr;
+        if (v.holdPh >= 1.0f) { v.holdPh -= 1.0f; v.holdL = l; v.holdR = r; }
+        l = v.holdL; r = v.holdR;
+    }
+    if (p.bits > 0) {
+        const float q = (float) (1 << (p.bits - 1));
+        l = std::round(l * q) / q; r = std::round(r * q) / q;
+    }
+    if (p.arpRate > 0.0f && v.arpCount > 1) {   // only this voice's step of the arpeggio sounds
+        const auto step = (int64_t) ((double) (clock - v.arpT0) * p.arpRate / sr);
+        const float on = (int) (step % v.arpCount) == v.arpSlot ? 1.0f : 0.0f;
+        v.arpGate += (on - v.arpGate) * 0.35f;
+        l *= v.arpGate; r *= v.arpGate;
+    }
     if (p.pump > 0.0f) {
         const double ph = std::fmod(t * p.pumpRate, 1.0);
         const float g = 1.0f - p.pump * (float) std::exp(-ph * 7.0) * (float) juce::jmin(1.0, ph * 60.0 + 0.0) - p.pump * (ph < 1.0 / 60.0 ? 1.0f - (float) ph * 60.0f : 0.0f);
@@ -551,6 +591,7 @@ void Sets::renderVoice(Voice& v, float& outL, float& outR) {
 }
 
 void Sets::render(float& l, float& r, float& dryL, float& dryR) {
+    ++clock;
     // Big chords (MUITO RICO has up to 10 notes) would pile up into the limiter and the saturation in the
     // effects: the chord layer is turned down by the number of held notes, 4 notes = unity, smoothed.
     if (--polyCountdown <= 0) {

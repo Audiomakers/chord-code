@@ -772,8 +772,13 @@ ChordCodeProEditor::ChordCodeProEditor(ChordCodeProProcessor& p) : AudioProcesso
     midiOutPill.setMouseCursor(juce::MouseCursor::PointingHandCursor);
     midiOutPill.setTooltip(utf("MIDI OUT: manda as notas do loop para a DAW enquanto toca, para gravar numa faixa MIDI ou tocar outro instrumento. No Ableton, escolha o Chord Code em MIDI From na faixa de destino."));
     midiOutPill.onClick = [this] { setParam("midiOut", param("midiOut") ? 0 : 1); updateHeader(); };
+    linkPill.dot = true;
+    linkPill.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    linkPill.setTooltip(utf("LINK: manda o loop (tom, escala, acordes e BPM) para um canal. No Melody Code, escolha o mesmo canal e a melodia nasce em cima destes acordes. Clique para escolher o canal."));
+    linkPill.onClick = [this] { showLinkMenu(); };
     content.addAndMakeVisible(syncPill);
     content.addAndMakeVisible(midiOutPill);
+    content.addAndMakeVisible(linkPill);
 
     // ---- editor
     barsControl.items = { "2", "4", "8" };
@@ -1068,6 +1073,10 @@ void ChordCodeProEditor::updateHeader() {
     syncPill.repaint();
     midiOutPill.on = param("midiOut") != 0;
     midiOutPill.repaint();
+    const int link = param("link");
+    linkPill.text = link > 0 ? utf("LINK · ") + juce::String(link) : juce::String("LINK");
+    linkPill.live = link > 0;
+    linkPill.repaint();
     beatButton.setOn(param("beat") != 0);
     keyboardButton.setOn(param("keyMode") != 0 || pro.armedSlot() >= 0);
 }
@@ -1235,12 +1244,13 @@ void ChordCodeProEditor::resized() {
     // header
     pageTabs.setBounds(226, 14, 176, 40);
     int cx = 414;
-    for (auto* chip : { &keyChip, &scaleChip, &styleChip, &moodChip }) { chip->setBounds(cx, 14, 156, 40); cx += 164; }
+    for (auto* chip : { &keyChip, &scaleChip, &styleChip, &moodChip }) { chip->setBounds(cx, 14, 136, 40); cx += 144; }
     fxPage.setBounds(0, 68, designWidth, helpArea.getY() - 68);
     int rx = 1576 - 40;
     settingsButton.setBounds(rx, 14, 40, 40); rx -= 8 + 122;
-    midiOutPill.setBounds(rx, 14, 122, 40); rx -= 8 + 168;
-    syncPill.setBounds(rx, 14, 168, 40); rx -= 14 + 40;
+    midiOutPill.setBounds(rx, 14, 122, 40); rx -= 8 + 152;
+    syncPill.setBounds(rx, 14, 152, 40); rx -= 8 + 92;
+    linkPill.setBounds(rx, 14, 92, 40); rx -= 14 + 40;
     historyButton.setBounds(rx, 14, 40, 40); rx -= 8 + 40;
     keyboardButton.setBounds(rx, 14, 40, 40); rx -= 8 + 40;
     beatButton.setBounds(rx, 14, 40, 40);
@@ -1477,6 +1487,26 @@ void ChordCodeProEditor::showKeyModeMenu() {
         if (result < 1) return;
         if (result == 4) { safe->pro.armCapture(safe->pro.armedSlot() >= 0 ? -1 : safe->selected); safe->refresh(); return; }
         safe->setParam("keyMode", result - 1);
+        safe->updateHeader();
+    });
+}
+
+void ChordCodeProEditor::showLinkMenu() {
+    juce::PopupMenu menu;
+    menu.setLookAndFeel(&laf);
+    const int current = param("link");
+    menu.addSectionHeader(utf("LINK COM O MELODY CODE"));
+    menu.addItem(1, "Desligado", true, current == 0);
+    for (int c = 1; c <= AudioMakersLink::channelCount; ++c)
+        menu.addItem(c + 1, utf("Canal ") + juce::String(c), true, current == c);
+    menu.addSeparator();
+    menu.addItem(-1, utf("O Melody Code no mesmo canal recebe estes acordes"), false, false);
+    juce::Component::SafePointer<ChordCodeProEditor> safe(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(linkPill).withParentComponent(this), [safe](int result) {
+        if (safe == nullptr || safe->menuClosedBySpace()) return;
+        if (result < 1) return;
+        safe->setParam("link", result - 1);
+        safe->pro.publishLinkNow();
         safe->updateHeader();
     });
 }

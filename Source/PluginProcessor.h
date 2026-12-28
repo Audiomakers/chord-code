@@ -6,11 +6,12 @@
 #include "PreviewSynth.h"
 #include "DrumMachine.h"
 #include "FxChain.h"
+#include "Link.h"
 
 // Chord Code 2.0: the loop pattern (2, 4 or 8 bars, up to 16 chords with their own start and length) is the
 // centre. It plays on the built-in synth and goes out as MIDI, either on its own (PLAY) or following the
 // DAW's timeline (SYNC: position from the host's ppq, so the loop lines up with the bars of the project).
-class ChordCodeProProcessor : public juce::AudioProcessor {
+class ChordCodeProProcessor : public juce::AudioProcessor, private juce::Timer {
 public:
     ChordCodeProProcessor();
     ~ChordCodeProProcessor() override;
@@ -111,7 +112,20 @@ public:
     bool applyPendingCapture();
     static ccp::Chord chordFromNotes(const ccp::GenerationSettings&, std::vector<int> notes);
 
+    // ---- LINK: the loop, published on a channel (1..4) for Melody Code. 0 = off.
+    int linkChannel() const { return (int) *apvts.getRawParameterValue("link"); }
+    AudioMakersLink::LinkState linkState() const;
+    void publishLinkNow();             // writes now if LINK is on (tests and the header)
+    juce::int64 linkWrites() const { return linkWriteCount; }
+
 private:
+    void timerCallback() override;
+    juce::String linkInstance { juce::Uuid().toString() };
+    uint64_t linkSerial { ~0ull };
+    int linkLastChannel { 0 };
+    double linkLastBpm { 0.0 };
+    juce::int64 linkLastWrite {}, linkWriteCount {};
+
     struct HistoryEntry {
         ccp::Progression progression;
         int rhythm {};

@@ -23,6 +23,34 @@ int main(int argc, char** argv) {
         constexpr int blockSize = 128;
         juce::AudioBuffer<float> audio(2, blockSize);
         juce::MidiBuffer midi;
+        if (argc > 2 && juce::String(argv[1]) == "timbres") {
+            // one WAV per timbre (two fixed chords) to compare how alike the timbres sound
+            juce::File folder = juce::File::getCurrentWorkingDirectory().getChildFile(argv[2]);
+            folder.createDirectory();
+            const int chords[2][4] { { 48, 52, 55, 59 }, { 45, 52, 55, 60 } };
+            for (int timbre = 0; timbre < (int) ccp::Timbre::count; ++timbre) {
+                PreviewSynth synth; synth.prepare(44100.0, blockSize); synth.setTimbre((ccp::Timbre) timbre);
+                juce::AudioBuffer<float> all(2, 44100 * 4);
+                int at = 0;
+                for (const auto& chord : chords) {
+                    midi.clear();
+                    for (int n : chord) midi.addEvent(juce::MidiMessage::noteOn(1, n, (juce::uint8) 110), 0);
+                    for (int block = 0; block < 44100 * 2 / blockSize; ++block) {
+                        audio.clear(); synth.render(audio, midi); midi.clear();
+                        if (block == 44100 * 3 / 2 / blockSize) for (int n : chord) midi.addEvent(juce::MidiMessage::noteOff(1, n), 0);
+                        for (int ch = 0; ch < 2; ++ch) all.copyFrom(ch, at, audio, ch, 0, blockSize);
+                        at += blockSize;
+                    }
+                }
+                auto file = folder.getChildFile(juce::String(timbre).paddedLeft('0', 2) + ".wav");
+                file.deleteFile();
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(new juce::FileOutputStream(file), 44100.0, 2, 16, {}, 0));
+                if (w) w->writeFromAudioSampleBuffer(all, 0, at);
+                std::cout << timbre << " " << ccp::timbreName((ccp::Timbre) timbre) << std::endl;
+            }
+            return 0;
+        }
         if (argc > 1 && juce::String(argv[1]) == "loudness") {
             // per timbre and complexity: RMS (dB) of generated progressions and the deepest limiter gain reduction
             ChordCodeProProcessor processor;
@@ -481,6 +509,43 @@ int main(int argc, char** argv) {
                     if (writer) writer->writeFromAudioSampleBuffer(out, 0, total);
                 }
             }
+        }
+        {   // LINK: the loop goes to the channel file and reads back the same
+            ChordCodeProProcessor processor;
+            processor.prepareToPlay(44100.0, 512);
+            const auto file = AudioMakersLink::channelFile(4);
+            file.deleteFile();
+            processor.publishLinkNow();
+            require(! file.existsAsFile(), "LINK wrote with the link off");
+            choice(processor, "link", 4);
+            processor.publishLinkNow();
+            AudioMakersLink::LinkState state;
+            require(AudioMakersLink::read(4, state), "LINK file missing or unreadable");
+            const auto p = processor.getProgression();
+            require(state.chords.size() == (size_t) p.chordCount, "LINK chord count");
+            require(state.key == p.settings.key % 12 && state.scaleNotes.size() == 7, "LINK key or scale");
+            require(state.loopBeats == ccp::loopBeats(p) && state.bars == p.bars, "LINK loop length");
+            for (int i = 0; i < p.chordCount; ++i) {
+                const auto& c = p.chords[(size_t) i];
+                const auto& l = state.chords[(size_t) i];
+                require(l.start == c.start && l.length == c.length && (int) l.notes.size() == c.noteCount, "LINK chord timing or notes");
+                require(l.name == juce::String::fromUTF8(c.name.c_str()) && l.bass == l.notes.front(), "LINK chord name or bass");
+            }
+            const auto serial = state.serial;
+            processor.setBars(8);
+            processor.publishLinkNow();
+            require(AudioMakersLink::read(4, state) && state.serial > serial && state.bars == 8, "LINK did not follow an edit");
+            require(! file.getSiblingFile("canal-4.tmp").existsAsFile(), "LINK left its temp file");
+            // the channel is kept with the session
+            juce::MemoryBlock saved;
+            processor.getStateInformation(saved);
+            ChordCodeProProcessor restored;
+            restored.setStateInformation(saved.getData(), (int) saved.getSize());
+            require(restored.linkChannel() == 4, "LINK channel not saved with the session");
+            AudioMakersLink::LinkState broken;
+            require(! AudioMakersLink::fromJson("{\"format\":\"other\"}", broken), "LINK accepted another format");
+            file.deleteFile();
+            std::cout << "LINK: " << state.chords.size() << " chords, " << state.keyName << " " << state.scaleName << ", " << file.getParentDirectory().getFullPathName() << std::endl;
         }
         std::cout << "Audio transitions, release highlights, 4/8 chord MIDI and state tests passed\n";
     } catch (const std::exception& error) {

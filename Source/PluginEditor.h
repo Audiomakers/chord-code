@@ -223,6 +223,7 @@ private:
     void showLicense(LicensePanel::Mode);
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
     void showKeyModeMenu();
+    void showLinkMenu();
     void showBeatMenu();
     void setParam(const char* id, int index);
     int param(const char* id) const;
@@ -240,7 +241,7 @@ private:
                      keyboardButton { ccui::FlatButton::Style::icon, AMUI::Icon::piano },
                      historyButton { ccui::FlatButton::Style::icon, AMUI::Icon::history },
                      settingsButton { ccui::FlatButton::Style::icon, AMUI::Icon::gear };
-    ccui::Pill syncPill, midiOutPill;
+    ccui::Pill syncPill, midiOutPill, linkPill;
 
     // editor
     ccui::Segmented barsControl, layerControl;

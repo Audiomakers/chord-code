@@ -60,6 +60,7 @@ if(TARGET juce::juce_audio_utils)
   Source/PluginProcessor.cpp Source/PluginProcessor.h
   Source/PluginEditor.cpp Source/PluginEditor.h
   Source/UpdateChecker.cpp Source/UpdateChecker.h
+  Source/Link.cpp Source/Link.h
   Source/License.cpp Source/License.h
   Source/ModalPanels.cpp Source/ModalPanels.h
   Source/PreviewSynth.cpp Source/PreviewSynth.h
