@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
             folder.createDirectory();
             const int chords[2][4] { { 48, 52, 55, 59 }, { 45, 52, 55, 60 } };
             for (int timbre = 0; timbre < (int) ccp::Timbre::count; ++timbre) {
-                PreviewSynth synth; synth.prepare(44100.0, blockSize); synth.setTimbre((ccp::Timbre) timbre);
+                auto synthOwner = std::make_unique<PreviewSynth>(); auto& synth = *synthOwner; synth.prepare(44100.0, blockSize); synth.setTimbre((ccp::Timbre) timbre);
                 juce::AudioBuffer<float> all(2, 44100 * 4);
                 int at = 0;
                 for (const auto& chord : chords) {
@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
         }
         if (argc > 1 && juce::String(argv[1]) == "loudness") {
             // per timbre and complexity: RMS (dB) of generated progressions and the deepest limiter gain reduction
-            ChordCodeProProcessor processor;
+            auto processorOwner = std::make_unique<ChordCodeProProcessor>(); auto& processor = *processorOwner;   // on the heap: the processor is big for the 1 MB Windows stack
             processor.prepareToPlay(44100.0, blockSize);
             for (int timbre = 0; timbre < (int) ccp::Timbre::count; ++timbre) {
                 std::cout << ccp::timbreName((ccp::Timbre) timbre);
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
                     for (int round = 0; round < 6; ++round) {
                         processor.generate();
                         const auto prog = processor.getProgression();
-                        PreviewSynth synth; synth.prepare(44100.0, blockSize); synth.setTimbre((ccp::Timbre) timbre);
+                        auto synthOwner = std::make_unique<PreviewSynth>(); auto& synth = *synthOwner; synth.prepare(44100.0, blockSize); synth.setTimbre((ccp::Timbre) timbre);
                         midi.clear();
                         for (int c = 0; c < prog.chordCount; ++c) {
                             const auto& chord = prog.chords[(size_t) c];
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
         if (argc > 1 && juce::String(argv[1]) == "levels") {
             // RMS of a C major triad over its first second, before normalisation (to tune normalisationGain).
             for (int timbre = 0; timbre < (int) ccp::Timbre::count; ++timbre) {
-                PreviewSynth synth; synth.prepare(44100.0, blockSize); synth.setTimbre((ccp::Timbre) timbre);
+                auto synthOwner = std::make_unique<PreviewSynth>(); auto& synth = *synthOwner; synth.prepare(44100.0, blockSize); synth.setTimbre((ccp::Timbre) timbre);
                 midi.clear();
                 for (int note : { 60, 64, 67 }) midi.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8) 88), 0);
                 double sum = 0; int n = 0;
@@ -101,7 +101,7 @@ int main(int argc, char** argv) {
         for (double rate : { 44100.0, 48000.0, 96000.0 }) {
             for (int timbre = 0; timbre < (int) ccp::Timbre::count; ++timbre) {
                 std::cout << "Transition: " << rate << " Hz, timbre " << timbre << std::endl;
-                PreviewSynth synth;
+                auto synthOwner = std::make_unique<PreviewSynth>(); auto& synth = *synthOwner;
                 synth.prepare(rate, blockSize);
                 synth.setTimbre((ccp::Timbre) timbre);
                 midi.clear();
@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
             }
         }
         for (int timbre = 0; timbre < (int) ccp::Timbre::count; ++timbre) {
-            ChordCodeProProcessor processor;
+            auto processorOwner = std::make_unique<ChordCodeProProcessor>(); auto& processor = *processorOwner;   // on the heap: the processor is big for the 1 MB Windows stack
             processor.prepareToPlay(48000, blockSize);
             choice(processor, "timbre", timbre);
             processor.audition(2);
@@ -148,7 +148,7 @@ int main(int argc, char** argv) {
         }
         // Nothing sounds without play; STOP releases everything, also a chord cut short by another one or by play.
         {
-            ChordCodeProProcessor processor;
+            auto processorOwner = std::make_unique<ChordCodeProProcessor>(); auto& processor = *processorOwner;   // on the heap: the processor is big for the 1 MB Windows stack
             processor.prepareToPlay(48000, blockSize);
             std::array<int, 128> balance {};
             auto run = [&](int blocks) {
@@ -173,7 +173,7 @@ int main(int argc, char** argv) {
         }
         // Transport: cue from a chord, STOP returns to the cue, STOP again returns to the start.
         {
-            ChordCodeProProcessor processor;
+            auto processorOwner = std::make_unique<ChordCodeProProcessor>(); auto& processor = *processorOwner;   // on the heap: the processor is big for the 1 MB Windows stack
             processor.prepareToPlay(48000, blockSize);
             auto run = [&](int blocks) { for (int block = 0; block < blocks; ++block) { juce::MidiBuffer none; processor.processBlock(audio, none); } };
             processor.generate(); run(2);
@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
         }
         // Editing while playing (split, remove, history, bars): the loop keeps going and STOP leaves nothing on.
         {
-            ChordCodeProProcessor processor;
+            auto processorOwner = std::make_unique<ChordCodeProProcessor>(); auto& processor = *processorOwner;   // on the heap: the processor is big for the 1 MB Windows stack
             processor.prepareToPlay(48000, blockSize);
             std::array<int, 128> balance {};
             auto run = [&](int blocks) {
@@ -219,7 +219,7 @@ int main(int argc, char** argv) {
             for (int n = 0; n < 128; ++n) require(balance[(size_t) n] == 0, "A note was left on after edits and STOP");
             require(processor.playPosition() < L, "Cue past the end of a shorter loop");
         }
-        ChordCodeProProcessor processor;
+        auto processorOwner = std::make_unique<ChordCodeProProcessor>(); auto& processor = *processorOwner;   // on the heap: the processor is big for the 1 MB Windows stack
         processor.prepareToPlay(48000, blockSize);
         choice(processor, "rhythm", 0); choice(processor, "humanize", 0);
         for (int bars : { 4, 8 }) {
@@ -350,7 +350,7 @@ int main(int argc, char** argv) {
 
         // MIDI keyboard: chord modes turn one key into a chord; capture fills and locks a slot.
         {
-            ChordCodeProProcessor keys;
+            auto keysOwner = std::make_unique<ChordCodeProProcessor>(); auto& keys = *keysOwner;   // on the heap: the processor is big for the 1 MB Windows stack
             keys.prepareToPlay(48000, blockSize);
             choice(keys, "key", 0); choice(keys, "scale", 0); choice(keys, "complexity", 0);
             choice(keys, "keyMode", 1);
@@ -415,7 +415,7 @@ int main(int argc, char** argv) {
 
         processor.toggleLock(0);
         juce::MemoryBlock state; processor.getStateInformation(state);
-        ChordCodeProProcessor restored;
+        auto restoredOwner = std::make_unique<ChordCodeProProcessor>(); auto& restored = *restoredOwner;   // on the heap: the processor is big for the 1 MB Windows stack
         restored.setStateInformation(state.getData(), (int) state.getSize());
         require(state.getSize() > 0, "Session state was not serialized");
         require(processor.getName() == "Chord Code", "Incorrect product name");
@@ -433,7 +433,7 @@ int main(int argc, char** argv) {
             for (auto [style, mood, name] : { std::tuple { ccp::Style::rnb, ccp::Mood::romantic, "interface-rnb.png" },
                                               std::tuple { ccp::Style::jazz, ccp::Mood::nostalgic, "interface-jazz.png" },
                                               std::tuple { ccp::Style::trap, ccp::Mood::dark, "interface-trap.png" } }) {
-                ChordCodeProProcessor show;
+                auto showOwner = std::make_unique<ChordCodeProProcessor>(); auto& show = *showOwner;   // on the heap: the processor is big for the 1 MB Windows stack
                 show.prepareToPlay(48000, blockSize);
                 choice(show, "style", (int) style); choice(show, "mood", (int) mood); choice(show, "movement", 3);
                 choice(show, "key", style == ccp::Style::trap ? 9 : 5);
@@ -455,7 +455,7 @@ int main(int argc, char** argv) {
             save(*editor, "interface.png");
             require(editor->isResizable(), "Editor is not resizable");
             {   // 8 chords (scroll bar), TOM and ESCALA on AUTOMÁTICO, a locked option, MUITO RICO
-                ChordCodeProProcessor eight;
+                auto eightOwner = std::make_unique<ChordCodeProProcessor>(); auto& eight = *eightOwner;   // on the heap: the processor is big for the 1 MB Windows stack
                 eight.prepareToPlay(48000, blockSize);
                 choice(eight, "key", 12); choice(eight, "scale", (int) ccp::ScaleType::count);
                 choice(eight, "complexity", (int) ccp::Complexity::full);
@@ -488,7 +488,7 @@ int main(int argc, char** argv) {
                 folder.getChildFile("progressao.wav").replaceWithData(wavData.getData(), wavData.getSize());
                 // Preview with each reference beat, two passes of the loop.
                 for (int beat = 1; beat < DrumMachine::patternCount; ++beat) {
-                    ChordCodeProProcessor demo;
+                    auto demoOwner = std::make_unique<ChordCodeProProcessor>(); auto& demo = *demoOwner;   // on the heap: the processor is big for the 1 MB Windows stack
                     demo.prepareToPlay(44100, blockSize);
                     choice(demo, "beat", beat);
                     choice(demo, "bpmSync", 0);
@@ -511,7 +511,7 @@ int main(int argc, char** argv) {
             }
         }
         {   // LINK: the loop goes to the channel file and reads back the same
-            ChordCodeProProcessor processor;
+            auto processorOwner = std::make_unique<ChordCodeProProcessor>(); auto& processor = *processorOwner;   // on the heap: the processor is big for the 1 MB Windows stack
             processor.prepareToPlay(44100.0, 512);
             const auto file = AudioMakersLink::channelFile(4);
             file.deleteFile();
@@ -539,7 +539,7 @@ int main(int argc, char** argv) {
             // the channel is kept with the session
             juce::MemoryBlock saved;
             processor.getStateInformation(saved);
-            ChordCodeProProcessor restored;
+            auto restoredOwner = std::make_unique<ChordCodeProProcessor>(); auto& restored = *restoredOwner;   // on the heap: the processor is big for the 1 MB Windows stack
             restored.setStateInformation(saved.getData(), (int) saved.getSize());
             require(restored.linkChannel() == 4, "LINK channel not saved with the session");
             AudioMakersLink::LinkState broken;
