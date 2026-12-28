@@ -515,8 +515,8 @@ void ChordCodeProProcessor::setPreviewTimbreIfNeeded() {
 void ChordCodeProProcessor::refreshArrangement(const ccp::Progression& p, const ccp::MidiOptions& o) {
     const uint64_t optionHash = (uint64_t) o.rhythm | ((uint64_t) o.humanize << 8) | ((uint64_t) o.layer << 12)
                               | ((uint64_t) o.velocity << 16) | ((uint64_t) std::llround(o.swing * 100.0) << 24) | ((uint64_t) o.style << 40);
-    if (p.identity == arrangementIdentity && optionHash == arrangementOptions) return;
-    arrangementIdentity = p.identity;
+    if (audioSerial == arrangementSerial && optionHash == arrangementOptions) return;
+    arrangementSerial = audioSerial;
     arrangementOptions = optionHash;
     arrangement = ccp::arrangeLoop(p, o);
     arrangementLoop = ccp::loopBeats(p);
@@ -578,7 +578,7 @@ void ChordCodeProProcessor::processBlock(juce::AudioBuffer<float>& b, juce::Midi
     const int cmd = command.exchange(0);
     {
         const juce::SpinLock::ScopedTryLockType l(progressionLock);   // never wait on the UI
-        if (l.isLocked()) audioProgression = progression;
+        if (l.isLocked()) { audioProgression = progression; audioSerial = progressionSerial; }
     }
     const auto& p = audioProgression;
     const auto options = midiOptions();

@@ -29,7 +29,7 @@ if(TARGET juce::juce_audio_utils)
  file(GLOB CCP_PIANO CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Piano/*.ogg")
  file(GLOB CCP_DRUMS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Drums/*.wav")
  juce_add_binary_data(ChordCodeProSamples SOURCES
-  ${CCP_PIANO} ${CCP_DRUMS})
+  ${CCP_PIANO} ${CCP_DRUMS} "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Manual/Chord Code Manual.pdf")
  set(CCP_PLUGIN_FORMATS VST3)
  if(APPLE)
   list(APPEND CCP_PLUGIN_FORMATS AU)

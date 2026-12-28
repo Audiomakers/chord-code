@@ -195,6 +195,9 @@ public:
     void resized() override;
     bool keyPressed(const juce::KeyPress&) override;   // ESPAÇO: play / stop
     void showFxPage(bool);
+    bool ownsKeyboard() const;
+    bool menuClosedBySpace();
+    void openManual();
 
 private:
     void timerCallback() override;

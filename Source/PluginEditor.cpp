@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <BinaryData.h>
 #include "ChordCodeTheme.h"
 #include "Core/MidiFile.h"
 #include "Core/Genres.h"
@@ -962,7 +963,8 @@ void ChordCodeProEditor::showChoiceMenu(const char* id, juce::Component& target,
     const juce::String paramId(id);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target).withParentComponent(this),
         [safe, paramId, after](int result) {
-            if (safe == nullptr || result <= 0) return;
+            if (safe == nullptr || safe->menuClosedBySpace()) return;
+            if (result <= 0) return;
             safe->setParam(paramId.toRawUTF8(), result - 1);
             if (after) after();
         });
@@ -1001,7 +1003,8 @@ void ChordCodeProEditor::showBlockMenu(int i) {
     (void) scale; (void) all;
     juce::Component::SafePointer<ChordCodeProEditor> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withParentComponent(this).withMousePosition(), [safe, i](int r) {
-        if (safe == nullptr || r <= 0) return;
+        if (safe == nullptr || safe->menuClosedBySpace()) return;
+        if (r <= 0) return;
         auto& pr = safe->pro;
         const auto prog = pr.getProgression();
         if (r == 1) pr.audition(i);
@@ -1016,9 +1019,30 @@ void ChordCodeProEditor::showBlockMenu(int i) {
     });
 }
 
+// The space bar belongs to the Chord Code only while its window is the one in front: minimized,
+// hidden behind another plugin or with the DAW focused, the key goes to the DAW.
+bool ChordCodeProEditor::ownsKeyboard() const {
+    if (! isShowing() || ! juce::Process::isForegroundProcess()) return false;
+    auto* peer = getPeer();
+    return peer != nullptr && ! peer->isMinimised() && peer->isFocused();
+}
+
 bool ChordCodeProEditor::keyPressed(const juce::KeyPress& key) {
-    if (key == juce::KeyPress::spaceKey) { pro.togglePlay(); return true; }
+    if (key == juce::KeyPress::spaceKey && ! key.getModifiers().isAnyModifierKeyDown()) {
+        if (! ownsKeyboard()) return false;
+        pro.togglePlay();
+        return true;
+    }
     return false;
+}
+
+// A menu answers the space bar by picking the highlighted item (it was splitting chords and
+// loading the history while playing). In the Chord Code, space is always play / stop.
+bool ChordCodeProEditor::menuClosedBySpace() {
+    if (! juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey)) return false;
+    pro.togglePlay();
+    grabKeyboardFocus();
+    return true;
 }
 
 void ChordCodeProEditor::select(int i) {
@@ -1449,7 +1473,8 @@ void ChordCodeProEditor::showKeyModeMenu() {
     menu.addItem(4, pro.armedSlot() >= 0 ? utf("Cancelar gravação") : utf("Gravar no acorde selecionado (toque o acorde no teclado)"));
     juce::Component::SafePointer<ChordCodeProEditor> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(keyboardButton).withParentComponent(this), [safe](int result) {
-        if (safe == nullptr || result < 1) return;
+        if (safe == nullptr || safe->menuClosedBySpace()) return;
+        if (result < 1) return;
         if (result == 4) { safe->pro.armCapture(safe->pro.armedSlot() >= 0 ? -1 : safe->selected); safe->refresh(); return; }
         safe->setParam("keyMode", result - 1);
         safe->updateHeader();
@@ -1464,7 +1489,8 @@ void ChordCodeProEditor::showBeatMenu() {
     for (int i = 0; i < DrumMachine::patternCount; ++i) menu.addItem(i + 1, AMUI::displayCase(utf(DrumMachine::patternName(i))), true, current == i);
     juce::Component::SafePointer<ChordCodeProEditor> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(beatButton).withParentComponent(this), [safe](int result) {
-        if (safe == nullptr || result < 1 || result > DrumMachine::patternCount) return;
+        if (safe == nullptr || safe->menuClosedBySpace()) return;
+        if (result < 1 || result > DrumMachine::patternCount) return;
         safe->setParam("beat", result - 1);
         safe->updateHeader();
     });
@@ -1477,7 +1503,8 @@ void ChordCodeProEditor::showHistory() {
     for (int i = 0; i < pro.historySize(); ++i) menu.addItem(i + 1, juce::String(i + 1) + ".  " + pro.historyLabel(i));
     juce::Component::SafePointer<ChordCodeProEditor> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(historyButton).withParentComponent(this), [safe](int result) {
-        if (safe == nullptr || result <= 0 || result > 50) return;
+        if (safe == nullptr || safe->menuClosedBySpace()) return;
+        if (result <= 0 || result > 50) return;
         if (safe->pro.restoreHistory(result - 1)) safe->refresh();
     });
 }
@@ -1513,7 +1540,26 @@ void ChordCodeProEditor::showSettings() {
         safe->license->setPreference(windowScaleKey, scale);
         safe->applyWindowScale(scale);
     };
+    model.openManual = [safe] { if (safe != nullptr) safe->openManual(); };
     presentPanel(std::make_unique<SettingsPanel>(std::move(model)), true);
+}
+
+// The PDF guide ships inside the plugin; it is written next to the user's files and opened
+// in the computer's PDF reader. TEMP is the fallback (a blocked or accented Documents folder).
+void ChordCodeProEditor::openManual() {
+    int size = 0;
+    const char* data = BinaryData::getNamedResource("Chord_Code_Manual_pdf", size);
+    if (data == nullptr || size <= 0) return;
+    const juce::String name = "Chord Code " JucePlugin_VersionString " - Manual.pdf";
+    for (auto folder : { juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Audio Makers"),
+                         juce::File::getSpecialLocation(juce::File::tempDirectory) }) {
+        const auto file = folder.getChildFile(name);
+        if (file.getSize() != (juce::int64) size) {
+            folder.createDirectory();
+            file.replaceWithData(data, (size_t) size);
+        }
+        if (file.getSize() == (juce::int64) size && file.startAsProcess()) return;
+    }
 }
 
 void ChordCodeProEditor::checkForUpdates() {

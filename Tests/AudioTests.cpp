@@ -164,6 +164,32 @@ int main(int argc, char** argv) {
             processor.stopButton(); run(1);
             require(processor.playPosition() == 0.0, "Second STOP did not return to the start");
         }
+        // Editing while playing (split, remove, history, bars): the loop keeps going and STOP leaves nothing on.
+        {
+            ChordCodeProProcessor processor;
+            processor.prepareToPlay(48000, blockSize);
+            std::array<int, 128> balance {};
+            auto run = [&](int blocks) {
+                for (int block = 0; block < blocks; ++block) {
+                    juce::MidiBuffer out; processor.processBlock(audio, out);
+                    for (const auto m : out) { const auto& msg = m.getMessage(); if (msg.isNoteOn()) ++balance[(size_t) msg.getNoteNumber()]; else if (msg.isNoteOff()) balance[(size_t) msg.getNoteNumber()] = 0; }
+                }
+            };
+            processor.generate(); processor.generate();
+            processor.cueTo(12.0); processor.playSequence(); run(50);
+            processor.splitChord(0); run(80);
+            processor.removeChord(1); run(80);
+            processor.restoreHistory(0); run(80);
+            processor.setBars(2); run(120);
+            const double L = ccp::loopBeats(processor.getProgression());
+            require(processor.isSequencePlaying() && processor.playPosition() >= 0.0 && processor.playPosition() < L, "Loop lost its place after an edit");
+            processor.audition(1); run(20);
+            processor.playSequence(); run(60);
+            processor.stopButton(); run(2);
+            require(audio.getMagnitude(0, blockSize) < 1.0e-6f, "STOP left sound after edits");
+            for (int n = 0; n < 128; ++n) require(balance[(size_t) n] == 0, "A note was left on after edits and STOP");
+            require(processor.playPosition() < L, "Cue past the end of a shorter loop");
+        }
         ChordCodeProProcessor processor;
         processor.prepareToPlay(48000, blockSize);
         choice(processor, "rhythm", 0); choice(processor, "humanize", 0);

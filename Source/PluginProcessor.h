@@ -145,7 +145,9 @@ private:
     ccp::Progression progression {};
     mutable juce::SpinLock progressionLock;
     ccp::Progression audioProgression {};
-    void setProgressionNow(const ccp::Progression& p) { const juce::SpinLock::ScopedLockType l(progressionLock); progression = p; }
+    // Every change gets a new serial: identities of edited, restored and regenerated loops can repeat.
+    void setProgressionNow(const ccp::Progression& p) { const juce::SpinLock::ScopedLockType l(progressionLock); progression = p; ++progressionSerial; }
+    uint64_t progressionSerial {}, audioSerial {};
     std::vector<HistoryEntry> history;
     std::array<std::atomic<bool>, ccp::maxChords> locks {};
     PreviewSynth synth;
@@ -165,7 +167,7 @@ private:
 
     // audio thread state
     std::vector<ccp::ArrangedNote> arrangement;
-    uint64_t arrangementIdentity { ~0ull }, arrangementOptions { ~0ull };
+    uint64_t arrangementSerial { ~0ull }, arrangementOptions { ~0ull };
     double arrangementLoop { 16.0 };
     struct Sounding { int note; double offBeat; };
     std::array<Sounding, 256> sounding {};
