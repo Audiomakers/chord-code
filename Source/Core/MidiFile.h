@@ -8,13 +8,14 @@ enum class MidiRhythm { straight, humanize, strum, arpeggio, arpDown, arpUpDown,
  bassChord, trap, tamborzao, reggaeton, bossa, fingerpick, jazzComp, rnbGroove, afroGuitar, count };
 const char* rhythmName(MidiRhythm);
 // One note of an arranged chord, in beats from the chord's start.
-struct ArrangedNote { double start; double length; int note; int velocity; };
+struct ArrangedNote { double start; double length; int note; int velocity; bool bass {}; };   // bass: the chord's lowest note
 std::vector<ArrangedNote> arrangeChord(const Chord&, MidiRhythm, double lengthBeats, int chordIndex, int velocity);
 // HUMANIZAR 0..3: small timing, strum and velocity changes, the same every time for the same chord.
 // swing moves off-beat eighths late (0 straight, 1 triplet). Applied after the groove.
 void humanizeNotes(std::vector<ArrangedNote>&, int level, double swing, int chordIndex, double chordStart);
-// Which notes go out: TUDO, ACORDES (without the bass) or BAIXO (the bass alone).
-enum class Layer { all, chords, bass, count };
+// Which notes go out: TUDO, ACORDES (without the bass), BAIXO (the bass alone) or SEPARADO: everything, with the
+// bass apart (MIDI file with two tracks, Acordes and Baixo; MIDI OUT with the bass on channel 2).
+enum class Layer { all, chords, bass, split, count };
 void filterLayer(std::vector<ArrangedNote>&, const Chord&, Layer);
 // Alternation of chord lengths, in pairs: LONGO-CURTO plays chord 1 for 1.5x and chord 2 for 0.5x the
 // chosen duration (the loop keeps its total length), CURTO-LONGO the reverse.

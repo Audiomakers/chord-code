@@ -183,10 +183,11 @@ private:
     std::vector<ccp::ArrangedNote> arrangement;
     uint64_t arrangementSerial { ~0ull }, arrangementOptions { ~0ull };
     double arrangementLoop { 16.0 };
-    struct Sounding { int note; double offBeat; };
+    struct Sounding { int note; double offBeat; int channel { 1 }; };
+    bool arrangementSplit {};
     std::array<Sounding, 256> sounding {};
     int soundingCount {};
-    std::array<bool, 128> noteIsOn {};   // every note sent and not yet released, so STOP can release all of them
+    std::array<std::array<bool, 128>, 2> noteIsOn {};   // channel 1 and 2 (the bass, with SEPARADO)   // every note sent and not yet released, so STOP can release all of them
     double internalBeat {};        // PLAY without the DAW: beats since PLAY
     double lastHostBeat { -1.0e9 };
     bool wasHostPlaying {};

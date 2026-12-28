@@ -25,6 +25,11 @@ struct LinkChord {
     juce::String function;          // "tonic", "subdominant" or "dominant"
 };
 
+struct LinkNote {
+    double start {}, length {};     // beats from the loop start
+    int note {}, velocity {};       // MIDI
+};
+
 struct LinkState {
     int version { formatVersion };
     juce::String source, sourceVersion, instance;
@@ -38,6 +43,7 @@ struct LinkState {
     double loopBeats { 16.0 };
     juce::String style, mood;
     std::vector<LinkChord> chords;
+    std::vector<LinkNote> bassLine;    // the bass as Chord Code plays it (groove applied), for Bass Code
 };
 
 // %APPDATA%\Audio Makers\Link (Windows), ~/Library/Application Support/Audio Makers/Link (macOS)

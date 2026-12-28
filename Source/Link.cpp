@@ -51,6 +51,14 @@ juce::String toJson(const LinkState& s) {
         chords.add(juce::var(o.release()));
     }
     root->setProperty("chords", chords);
+    juce::Array<juce::var> bass;
+    for (const auto& n : s.bassLine) {
+        auto o = std::make_unique<juce::DynamicObject>();
+        o->setProperty("start", n.start); o->setProperty("length", n.length);
+        o->setProperty("note", n.note); o->setProperty("velocity", n.velocity);
+        bass.add(juce::var(o.release()));
+    }
+    root->setProperty("bassLine", bass);
     return juce::JSON::toString(juce::var(root.release()), false);
 }
 
@@ -72,6 +80,8 @@ bool fromJson(const juce::String& text, LinkState& s) {
             lc.notes = ints(c["notes"]); lc.bass = (int) c["bass"]; lc.degree = c["degree"].toString(); lc.function = c["function"].toString();
             s.chords.push_back(std::move(lc));
         }
+    if (auto* bass = v["bassLine"].getArray())
+        for (const auto& n : *bass) s.bassLine.push_back({ (double) n["start"], (double) n["length"], (int) n["note"], (int) n["velocity"] });
     return ! s.chords.empty();
 }
 

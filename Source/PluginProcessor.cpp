@@ -54,7 +54,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordCodeProProcessor::layou
     p.push_back(std::make_unique<juce::AudioParameterChoice>("humanize", "Humanizar",
         juce::StringArray { "OFF", "LEVE", utf("MÉDIO"), "SOLTO" }, 1));
     p.push_back(std::make_unique<juce::AudioParameterChoice>("layer", "Camada",
-        juce::StringArray { "TUDO", "ACORDES", "BAIXO" }, 0));
+        juce::StringArray { "TUDO", "ACORDES", "BAIXO", "SEPARADO" }, 0));
     p.push_back(std::make_unique<juce::AudioParameterBool>("midiOut", "MIDI Out", true));
     p.push_back(std::make_unique<juce::AudioParameterChoice>("link", "Link",
         juce::StringArray { "DESLIGADO", "CANAL 1", "CANAL 2", "CANAL 3", "CANAL 4" }, 0));
@@ -525,21 +525,24 @@ void ChordCodeProProcessor::refreshArrangement(const ccp::Progression& p, const 
     arrangementSerial = audioSerial;
     arrangementOptions = optionHash;
     arrangement = ccp::arrangeLoop(p, o);
+    arrangementSplit = o.layer == ccp::Layer::split;
     arrangementLoop = ccp::loopBeats(p);
 }
 
 // Releases every note this plugin left on: the loop's, a chord being auditioned and the keyboard's.
 void ChordCodeProProcessor::releaseAll(juce::MidiBuffer& out, int at) {
-    for (int n = 0; n < 128; ++n)
-        if (noteIsOn[(size_t) n]) { out.addEvent(juce::MidiMessage::noteOff(1, n), at); noteIsOn[(size_t) n] = false; }
+    for (int ch = 0; ch < 2; ++ch)
+        for (int n = 0; n < 128; ++n)
+            if (noteIsOn[(size_t) ch][(size_t) n]) { out.addEvent(juce::MidiMessage::noteOff(ch + 1, n), at); noteIsOn[(size_t) ch][(size_t) n] = false; }
     soundingCount = 0;
 }
 
 void ChordCodeProProcessor::trackNotes(const juce::MidiBuffer& events) {
     for (const auto m : events) {
         const auto& msg = m.getMessage();
-        if (msg.isNoteOn()) noteIsOn[(size_t) msg.getNoteNumber()] = true;
-        else if (msg.isNoteOff()) noteIsOn[(size_t) msg.getNoteNumber()] = false;
+        const auto ch = (size_t) (msg.getChannel() == 2 ? 1 : 0);
+        if (msg.isNoteOn()) noteIsOn[ch][(size_t) msg.getNoteNumber()] = true;
+        else if (msg.isNoteOff()) noteIsOn[ch][(size_t) msg.getNoteNumber()] = false;
     }
 }
 
@@ -549,7 +552,7 @@ void ChordCodeProProcessor::scheduleLoop(juce::MidiBuffer& out, double from, dou
     // note-offs first, so a note that starts again on the same sample is not cut
     for (int i = 0; i < soundingCount;) {
         if (sounding[(size_t) i].offBeat < to) {
-            out.addEvent(juce::MidiMessage::noteOff(1, sounding[(size_t) i].note), offsetOf(sounding[(size_t) i].offBeat));
+            out.addEvent(juce::MidiMessage::noteOff(sounding[(size_t) i].channel, sounding[(size_t) i].note), offsetOf(sounding[(size_t) i].offBeat));
             sounding[(size_t) i] = sounding[(size_t) --soundingCount];
         } else ++i;
     }
@@ -560,17 +563,18 @@ void ChordCodeProProcessor::scheduleLoop(juce::MidiBuffer& out, double from, dou
             const double t = (double) k * L + n.start;
             if (t < from || t >= to) continue;
             const int note = juce::jlimit(0, 127, n.note);
+            const int channel = arrangementSplit && n.bass ? 2 : 1;   // SEPARADO: the bass on channel 2
             const int at = offsetOf(t);
             for (int i = 0; i < soundingCount; ++i)
-                if (sounding[(size_t) i].note == note) {
-                    out.addEvent(juce::MidiMessage::noteOff(1, note), at);
+                if (sounding[(size_t) i].note == note && sounding[(size_t) i].channel == channel) {
+                    out.addEvent(juce::MidiMessage::noteOff(channel, note), at);
                     sounding[(size_t) i] = sounding[(size_t) --soundingCount];
                     break;
                 }
-            out.addEvent(juce::MidiMessage::noteOn(1, note, (juce::uint8) juce::jlimit(1, 127, n.velocity)), at);
+            out.addEvent(juce::MidiMessage::noteOn(channel, note, (juce::uint8) juce::jlimit(1, 127, n.velocity)), at);
             const double off = t + juce::jmax(0.05, n.length);
-            if (off < to) out.addEvent(juce::MidiMessage::noteOff(1, note), juce::jmin(numSamples - 1, offsetOf(off) + 0));
-            else if (soundingCount < (int) sounding.size()) sounding[(size_t) soundingCount++] = { note, off };
+            if (off < to) out.addEvent(juce::MidiMessage::noteOff(channel, note), juce::jmin(numSamples - 1, offsetOf(off) + 0));
+            else if (soundingCount < (int) sounding.size()) sounding[(size_t) soundingCount++] = { note, off, channel };
         }
     }
 }
@@ -1278,6 +1282,11 @@ AudioMakersLink::LinkState ChordCodeProProcessor::linkState() const {
         lc.function = c.function == ccp::Function::tonic ? "tonic" : c.function == ccp::Function::subdominant ? "subdominant" : "dominant";
         s.chords.push_back(std::move(lc));
     }
+    auto options = midiOptions();
+    options.layer = ccp::Layer::bass;
+    for (const auto& n : ccp::arrangeLoop(p, options))
+        s.bassLine.push_back({ n.start, n.length, n.note, n.velocity });
+    std::sort(s.bassLine.begin(), s.bassLine.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
     return s;
 }
 

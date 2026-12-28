@@ -2,11 +2,16 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <string>
 
 namespace ccp {namespace {
 void be16(std::vector<uint8_t>&o,uint16_t x){o.push_back(x>>8);o.push_back(x);}void be32(std::vector<uint8_t>&o,uint32_t x){o.push_back(x>>24);o.push_back(x>>16);o.push_back(x>>8);o.push_back(x);}void vlq(std::vector<uint8_t>&o,uint32_t v){uint8_t b[5];int n=0;b[n++]=v&127;while((v>>=7))b[n++]=128|(v&127);while(n)o.push_back(b[--n]);}
 struct Event{int tick;bool on;int note;int velocity;};
-std::vector<uint8_t>encode(std::vector<Event>events,const MidiOptions&){std::sort(events.begin(),events.end(),[](const Event&a,const Event&b){if(a.tick!=b.tick)return a.tick<b.tick;return a.on<b.on;});std::vector<uint8_t>tr;int last=0;for(const auto&e:events){vlq(tr,(uint32_t)std::max(0,e.tick-last));last=e.tick;tr.push_back(e.on?0x90:0x80);tr.push_back((uint8_t)e.note);tr.push_back((uint8_t)(e.on?e.velocity:0));}vlq(tr,0);tr.insert(tr.end(),{0xff,0x2f,0});std::vector<uint8_t>out{'M','T','h','d'};be32(out,6);be16(out,0);be16(out,1);be16(out,MidiFile::ppq);out.insert(out.end(),{'M','T','r','k'});be32(out,(uint32_t)tr.size());out.insert(out.end(),tr.begin(),tr.end());return out;}
+std::vector<uint8_t>track(std::vector<Event>events,const char*name,int channel){std::sort(events.begin(),events.end(),[](const Event&a,const Event&b){if(a.tick!=b.tick)return a.tick<b.tick;return a.on<b.on;});std::vector<uint8_t>tr;if(name){const auto len=std::char_traits<char>::length(name);vlq(tr,0);tr.insert(tr.end(),{0xff,0x03});vlq(tr,(uint32_t)len);tr.insert(tr.end(),name,name+len);}int last=0;for(const auto&e:events){vlq(tr,(uint32_t)std::max(0,e.tick-last));last=e.tick;tr.push_back((uint8_t)((e.on?0x90:0x80)|(channel&15)));tr.push_back((uint8_t)e.note);tr.push_back((uint8_t)(e.on?e.velocity:0));}vlq(tr,0);tr.insert(tr.end(),{0xff,0x2f,0});std::vector<uint8_t>out{'M','T','r','k'};be32(out,(uint32_t)tr.size());out.insert(out.end(),tr.begin(),tr.end());return out;}
+std::vector<uint8_t>header(int format,int tracks){std::vector<uint8_t>out{'M','T','h','d'};be32(out,6);be16(out,(uint16_t)format);be16(out,(uint16_t)tracks);be16(out,MidiFile::ppq);return out;}
+std::vector<uint8_t>encode(std::vector<Event>events,const MidiOptions&){auto out=header(0,1);const auto t=track(std::move(events),nullptr,0);out.insert(out.end(),t.begin(),t.end());return out;}
+// SEPARADO: format 1, track 1 "Acordes" (channel 1), track 2 "Baixo" (channel 2). DAWs open it as two tracks.
+std::vector<uint8_t>encodeSplit(std::vector<Event>chords,std::vector<Event>bass){auto out=header(1,2);const auto a=track(std::move(chords),"Acordes",0),b=track(std::move(bass),"Baixo",1);out.insert(out.end(),a.begin(),a.end());out.insert(out.end(),b.begin(),b.end());return out;}
 std::vector<int>pulseOffsets(Style style,int length){if(style==Style::house||style==Style::edm){std::vector<int>x;for(int t=0;t<length;t+=MidiFile::ppq)x.push_back(t);return x;}if(style==Style::latin||style==Style::funkBrasileiro)return{0,std::min(length-1,MidiFile::ppq+MidiFile::ppq/2),std::min(length-1,MidiFile::ppq*3)};if(style==Style::trap||style==Style::hipHop||style==Style::phonk)return{0,std::min(length-1,MidiFile::ppq*3)};return{0,std::min(length-1,MidiFile::ppq*2)};}
 bool writeBytes(const std::vector<uint8_t>&b,const std::filesystem::path&f){std::ofstream s(f,std::ios::binary);s.write((const char*)b.data(),(std::streamsize)b.size());return s.good();}
 }
@@ -19,6 +24,7 @@ std::vector<ArrangedNote> arrangeLoop(const Progression&p,const MidiOptions&o){
  std::vector<ArrangedNote>all;
  for(int ci=0;ci<p.chordCount;++ci){const auto&c=p.chords[(size_t)ci];
   auto notes=arrangeChord(c,o.rhythm,c.length,ci,o.velocity);
+  if(c.noteCount>0){int low=c.notes[0];for(int i=1;i<c.noteCount;++i)low=std::min(low,c.notes[(size_t)i]);for(auto&n:notes)n.bass=n.note==low;}
   filterLayer(notes,c,o.layer);
   humanizeNotes(notes,o.humanize,o.swing,ci,c.start);
   for(auto n:notes){n.start+=c.start;all.push_back(n);}
@@ -26,10 +32,12 @@ std::vector<ArrangedNote> arrangeLoop(const Progression&p,const MidiOptions&o){
  return all;
 }
 std::vector<uint8_t>MidiFile::bytes(const Progression&p,const MidiOptions&o){
- std::vector<Event>events;
+ std::vector<Event>events,bass;
  for(const auto&n:arrangeLoop(p,o)){
   const int on=std::max(0,(int)std::lround(n.start*ppq)),off=std::max(on+24,(int)std::lround((n.start+n.length)*ppq));
-  events.push_back({on,true,n.note,n.velocity});events.push_back({off,false,n.note,0});}
+  auto&to=o.layer==Layer::split&&n.bass?bass:events;
+  to.push_back({on,true,n.note,n.velocity});to.push_back({off,false,n.note,0});}
+ if(o.layer==Layer::split)return encodeSplit(std::move(events),std::move(bass));
  return encode(std::move(events),o);
 }
 std::vector<uint8_t>MidiFile::basslineBytes(const Progression&p,const MidiOptions&o){std::vector<Event>events;for(int ci=0;ci<p.chordCount;++ci){const auto&c=p.chords[(size_t)ci];const int length=std::max(120,(int)std::lround(c.length*ppq));int note=48+c.root;while(note>52)note-=12;while(note<36)note+=12;int base=(int)std::lround(c.start*ppq);auto pulses=pulseOffsets(o.style,length);if(o.style==Style::standard||o.style==Style::cinematic||o.style==Style::rnb)pulses={0};for(size_t i=0;i<pulses.size();++i){int start=base+pulses[i],end=base+(i+1<pulses.size()?pulses[i+1]:length)-36;events.push_back({start,true,note,std::clamp(o.velocity-12,1,127)});events.push_back({std::max(start+60,end),false,note,0});}}return encode(std::move(events),o);}
@@ -86,7 +94,7 @@ std::vector<ArrangedNote> arrangeChord(const Chord&c,MidiRhythm r,double L,int c
  return out;}
 
 void filterLayer(std::vector<ArrangedNote>&notes,const Chord&c,Layer layer){
- if(layer==Layer::all||c.noteCount<=0)return;
+ if(layer==Layer::all||layer==Layer::split||c.noteCount<=0)return;
  int bass=c.notes[0];for(int i=1;i<c.noteCount;++i)bass=std::min(bass,c.notes[(size_t)i]);
  std::vector<ArrangedNote>kept;
  for(const auto&n:notes){const bool isBass=n.note==bass;if((layer==Layer::bass)==isBass)kept.push_back(n);}

@@ -1,6 +1,6 @@
 # Audio Makers LINK, formato 1
 
-O LINK liga o Chord Code ao Melody Code (e a outros plugins Audio Makers no futuro). O Chord Code publica o loop que está tocando agora; o Melody Code, no mesmo canal, lê esse loop e gera a melodia em cima do tom, da escala e dos acordes.
+O LINK liga o Chord Code ao Melody Code e ao Bass Code (o conjunto: acordes no Chord, melodia no Melody, baixo no Bass). O Chord Code publica o loop que está tocando agora; o Melody Code, no mesmo canal, lê esse loop e gera a melodia em cima do tom, da escala e dos acordes.
 
 Hoje só o lado do Chord Code existe (2.0). O lado do Melody Code entra na próxima atualização dele.
 
@@ -41,6 +41,9 @@ Dois Chord Codes no mesmo canal: vale o último que gravou. O campo `instance` d
   "chords": [
     { "start": 0.0, "length": 4.0, "name": "Cm9", "root": 0,
       "notes": [48, 55, 58, 62, 63], "bass": 48, "degree": "i", "function": "tonic" }
+  ],
+  "bassLine": [
+    { "start": 0.0, "length": 1.5, "note": 48, "velocity": 100 }
   ]
 }
 ```
@@ -61,6 +64,7 @@ Dois Chord Codes no mesmo canal: vale o último que gravou. O campo `instance` d
 | `chords[].bass` | A nota mais grave. |
 | `chords[].degree` | Grau em algarismo romano (`i`, `IV`, `bVII`, `ii°`). Minúsculo = menor. |
 | `chords[].function` | `tonic`, `subdominant` ou `dominant`. |
+| `bassLine[]` | O baixo como o Chord Code toca (com o groove e o humanizar), nota por nota, em batidas. É o que o Bass Code vai ler. Mudanças só de groove chegam em até 5 s. |
 
 ## Plano para o Melody Code
 
@@ -69,3 +73,14 @@ Dois Chord Codes no mesmo canal: vale o último que gravou. O campo `instance` d
 3. Timer de ~500 ms lê o arquivo do canal; quando `serial` mudar, guarda o loop recebido.
 4. Com LINK ligado: tom e escala do Melody seguem o arquivo (os seletores ficam travados mostrando "do Chord Code"), o tamanho do loop segue `bars`, e o GERAR usa os acordes: notas fortes (tempos 1 e 3, notas longas) caem nas notas do acorde que toca naquele tempo; passagens usam a escala.
 5. Mudança no Chord Code não troca a melodia sozinha (regra da família: só GERAR gera). O Melody mostra "acordes novos do Chord Code, aperte GERAR".
+
+## Plano para o Bass Code
+
+1. Copiar os mesmos `Link.h` e `Link.cpp`.
+2. Seletor LINK igual ao do Melody. Com LINK ligado, o tom segue `key` e cada nota do baixo gerado segue a raiz (`chords[].root`) ou o baixo (`chords[].bass`) do acorde que está tocando naquele tempo.
+3. Opção "Usar o baixo do Chord Code": toca `bassLine` como está, com os timbres e FX do Bass Code.
+4. No Chord Code, a camada **ACORDES** tira o baixo do som e do MIDI dele, para o Bass Code assumir o grave sem dobrar.
+
+## MIDI do Chord Code com o baixo separado
+
+Na camada **SEPARADO**, o MIDI exportado sai em formato 1 com duas faixas (`Acordes` no canal 1, `Baixo` no canal 2) e, no MIDI OUT, o baixo vai no canal 2. Assim, na DAW, um instrumento pega os acordes e outro (ou o Bass Code) pega o baixo.

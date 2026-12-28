@@ -238,6 +238,19 @@ int main() {
     assert(countStatus(MidiFile::bytes(extended, options), 0x90) == extended.chordCount);
     options.layer = Layer::chords;
     assert(countStatus(MidiFile::bytes(extended, options), 0x90) == expected - extended.chordCount);
+    // SEPARADO: format 1 with two tracks, the chords on channel 1 and the bass on channel 2
+    options.layer = Layer::split;
+    {
+        const auto split = MidiFile::bytes(extended, options);
+        assert((split[8] << 8 | split[9]) == 1 && (split[10] << 8 | split[11]) == 2);
+        assert(countStatus(split, 0x90) == expected - extended.chordCount);
+        assert(countStatus(split, 0x91) == extended.chordCount);
+        const std::string text(split.begin(), split.end());
+        assert(text.find("Acordes") != std::string::npos && text.find("Baixo") != std::string::npos);
+        int bassNotes = 0;
+        for (const auto& n : arrangeLoop(extended, options)) bassNotes += n.bass ? 1 : 0;
+        assert(bassNotes == extended.chordCount);
+    }
     options.layer = Layer::all;
 
     auto bass = MidiFile::basslineBytes(extended, options);

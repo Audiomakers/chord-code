@@ -784,9 +784,10 @@ ChordCodeProEditor::ChordCodeProEditor(ChordCodeProProcessor& p) : AudioProcesso
     barsControl.items = { "2", "4", "8" };
     barsControl.setTooltip(utf("Tamanho do loop em compassos. De 4 para 8 o loop ganha uma resposta: a segunda metade repete a primeira e fecha diferente, ou vira uma frase nova."));
     barsControl.onSelect = [this](int i) { static constexpr int bars[] { 2, 4, 8 }; pro.setBars(bars[i]); refresh(); };
-    layerControl.items = { "Tudo", "Acordes", "Baixo" };
-    layerControl.itemHelp = { utf("TUDO: toca e exporta os acordes com o baixo."), utf("ACORDES: só as notas de cima, sem o baixo. Bom para levar o baixo para outro instrumento."), utf("BAIXO: só a nota mais grave de cada acorde, para um 808 ou um baixo.") };
-    layerControl.setTooltip(utf("O que toca, sai no MIDI OUT e é exportado: tudo, só os acordes ou só o baixo."));
+    layerControl.items = { "Tudo", "Acordes", "Baixo", "Separado" };
+    layerControl.itemHelp = { utf("TUDO: toca e exporta os acordes com o baixo."), utf("ACORDES: só as notas de cima, sem o baixo. Bom para levar o baixo para outro instrumento."), utf("BAIXO: só a nota mais grave de cada acorde, para um 808 ou um baixo."),
+                              utf("SEPARADO: tudo, com o baixo à parte. O MIDI sai em duas faixas (Acordes e Baixo) e, no MIDI OUT, o baixo vai no canal 2.") };
+    layerControl.setTooltip(utf("O que toca, sai no MIDI OUT e é exportado: tudo, só os acordes, só o baixo, ou tudo com o baixo numa faixa separada."));
     layerControl.onSelect = [this](int i) { setParam("layer", i); refresh(); };
     for (auto* c : { &barsControl, &layerControl }) content.addAndMakeVisible(*c);
 
@@ -1257,7 +1258,7 @@ void ChordCodeProEditor::resized() {
 
     // editor
     const auto e = editorPanel;
-    layerControl.setBounds(e.getRight() - 26 - 270, e.getY() + 18, 270, 38);
+    layerControl.setBounds(e.getRight() - 26 - 350, e.getY() + 18, 350, 38);
     barsControl.setBounds(layerControl.getX() - 12 - 150, e.getY() + 18, 150, 38);
     roll.setBounds(e.getX() + 26, e.getY() + 70, e.getWidth() - 52, 430);
     layoutTransport();

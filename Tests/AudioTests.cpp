@@ -253,6 +253,42 @@ int main(int argc, char** argv) {
             for (int block = 0; block < 600; ++block) processor.processBlock(audio, midi);
             require(processor.activeChord() == -1 && !processor.isSequencePlaying(), "Sequence did not stop");
         }
+        {   // SEPARADO: the bass goes out on channel 2, the chords on 1, and STOP releases both
+            auto processorOwner = std::make_unique<ChordCodeProProcessor>(); auto& processor = *processorOwner;
+            processor.prepareToPlay(48000.0, blockSize);
+            choice(processor, "bpmSync", 0);
+            choice(processor, "layer", 3);
+            const auto p = processor.getProgression();
+            int chordNotes = 0;
+            for (int i = 0; i < p.chordCount; ++i) chordNotes += p.chords[(size_t) i].noteCount;
+            processor.playSequence();
+            const int loopBlocks = (int) (ccp::loopBeats(p) * 0.5 * 48000 / blockSize);
+            int ch1 = 0, ch2 = 0;
+            std::set<int> held1, held2;
+            for (int block = 0; block < loopBlocks; ++block) {
+                juce::MidiBuffer out;
+                processor.processBlock(audio, out);
+                for (const auto m : out) {
+                    const auto& msg = m.getMessage();
+                    auto& held = msg.getChannel() == 2 ? held2 : held1;
+                    if (msg.isNoteOn()) { (msg.getChannel() == 2 ? ch2 : ch1)++; held.insert(msg.getNoteNumber()); }
+                    else if (msg.isNoteOff()) held.erase(msg.getNoteNumber());
+                }
+            }
+            require(ch2 > 0 && ch1 > 0 && ch1 + ch2 >= chordNotes, "SEPARADO: bass not on channel 2");
+            processor.stopPreview();
+            for (int block = 0; block < 50; ++block) {
+                juce::MidiBuffer out;
+                processor.processBlock(audio, out);
+                for (const auto m : out) {
+                    const auto& msg = m.getMessage();
+                    if (msg.isNoteOff()) (msg.getChannel() == 2 ? held2 : held1).erase(msg.getNoteNumber());
+                }
+            }
+            require(held1.empty() && held2.empty(), "SEPARADO: STOP left notes on");
+            const auto link = processor.linkState();
+            require(! link.bassLine.empty() && link.bassLine.front().note == link.chords.front().bass, "LINK bass line");
+        }
         // MIDI OUT off: nothing goes to the DAW
         {
             choice(processor, "midiOut", 0);
