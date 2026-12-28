@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include "LookAndFeel.h"
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <set>
@@ -394,7 +395,9 @@ int main(int argc, char** argv) {
             juce::File folder = juce::File::getCurrentWorkingDirectory().getChildFile(argv[1]);
             folder.createDirectory();
             auto save = [&](juce::Component& component, const char* name) {
-                auto image = component.createComponentSnapshot(component.getLocalBounds(), true, 2.0f);
+                const char* scaleEnv = std::getenv("CC_SNAPSHOT_SCALE");   // marketing kits render at 3x or 4x
+                const float snapshotScale = scaleEnv != nullptr ? (float) std::atof(scaleEnv) : 2.0f;
+                auto image = component.createComponentSnapshot(component.getLocalBounds(), true, snapshotScale);
                 juce::FileOutputStream output(folder.getChildFile(name));
                 require(output.openedOk() && juce::PNGImageFormat().writeImageToStream(image, output), "Snapshot failed");
             };
