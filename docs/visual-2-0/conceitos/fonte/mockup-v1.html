@@ -1,0 +1,165 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050608;font-family:Inter,sans-serif;color:#eef1f6;-webkit-font-smoothing:antialiased}
+.app{width:1600px;height:960px;background:radial-gradient(1200px 500px at 30% -10%,#1a120c 0%,#0b0d11 55%),#0b0d11;position:relative;overflow:hidden;border-radius:18px}
+.lbl{font-size:10.5px;letter-spacing:.14em;font-weight:600;color:#6b7383;text-transform:uppercase}
+header{height:64px;display:flex;align-items:center;padding:0 28px;border-bottom:1px solid #1a1e26;gap:18px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:.02em}
+.logo i{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,#ff8c3a,#ff5a0a);display:block}
+.logo b{color:#ff7a12;font-weight:700}
+.ctx{display:flex;gap:6px;margin-left:30px}
+.chip{height:32px;padding:0 13px;border-radius:9px;background:#12151b;border:1px solid #1f242e;display:flex;align-items:center;gap:8px;font-size:13px;color:#c9cfda}
+.chip span{color:#6b7383;font-size:11px;letter-spacing:.08em;font-weight:600}
+.chip.lock{border-color:#3a2414}
+.sp{flex:1}
+.stat{display:flex;align-items:center;gap:8px;font-size:12px;color:#9aa3b2;height:32px;padding:0 12px;border-radius:9px;border:1px solid #1f242e}
+.dot{width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 8px #3ddc84}
+.gear{width:32px;height:32px;border-radius:9px;border:1px solid #1f242e;display:grid;place-items:center;color:#9aa3b2;font-size:15px}
+.main{position:absolute;top:64px;left:0;right:0;height:640px;display:flex}
+.editor{flex:1;padding:22px 0 0 28px;position:relative}
+.insp{width:340px;border-left:1px solid #1a1e26;padding:22px 24px}
+.tabs{display:flex;gap:18px;align-items:center;margin-bottom:14px;padding-right:24px}
+.tabs .t{font-size:13px;color:#6b7383;font-weight:600}.tabs .t.on{color:#eef1f6}
+.tabs .t.on::after{content:"";display:block;height:2px;background:#ff7a12;margin-top:6px;border-radius:2px}
+.seg{display:flex;background:#0e1015;border:1px solid #1f242e;border-radius:9px;padding:3px}
+.seg div{font-size:11.5px;font-weight:600;letter-spacing:.06em;padding:6px 11px;border-radius:6px;color:#7d8594}
+.seg .on{background:#1f242e;color:#eef1f6}
+#grid{position:absolute;left:28px;top:70px;width:1204px;height:552px}
+.foot{position:absolute;bottom:0;left:0;right:0;height:256px;border-top:1px solid #1a1e26;display:flex;padding:22px 28px;gap:16px;background:linear-gradient(#0d0f14,#0a0c10)}
+.panel{background:#10131a;border:1px solid #1c2029;border-radius:14px;padding:18px 20px}
+.knobs{display:flex;gap:6px;flex:1;justify-content:space-between}
+.k{display:flex;flex-direction:column;align-items:center;gap:10px;width:118px}
+.k .v{font-size:12.5px;color:#c9cfda;font-weight:600}
+.btn{height:44px;border-radius:11px;background:#151922;border:1px solid #232834;display:flex;align-items:center;justify-content:center;gap:9px;font-size:12px;font-weight:600;letter-spacing:.08em;color:#d6dbe4}
+.go{background:linear-gradient(135deg,#ff8c3a,#ff5a0a);border:0;color:#fff;font-size:14px;height:56px;box-shadow:0 8px 30px -8px #ff5a0aaa}
+.drag{border:1.5px dashed #3a4050;background:transparent;color:#c9cfda}
+.small{font-size:12px;color:#9aa3b2}
+.alt{display:flex;justify-content:space-between;align-items:center;height:38px;padding:0 12px;border-radius:9px;background:#12151b;border:1px solid #1c2029;margin-bottom:6px;font-size:14px;font-weight:600}
+.alt em{font-style:normal;font-size:11px;color:#6b7383;font-weight:500}
+</style></head><body><div class="app">
+<header>
+ <div class="logo"><i></i>CHORD <b>CODE</b></div>
+ <div class="ctx">
+  <div class="chip"><span>TOM</span>C</div>
+  <div class="chip lock"><span>ESCALA</span>Menor natural<svg width="11" height="12" viewBox="0 0 24 24" fill="none" stroke="#ff7a12" stroke-width="2.4"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+  <div class="chip"><span>ESTILO</span>R&amp;B</div>
+  <div class="chip"><span>VIBE</span>Noturna</div>
+ </div>
+ <div class="sp"></div>
+ <div class="stat"><div class="dot"></div>SYNC DAW · 92 BPM · 4/4</div>
+ <div class="stat"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ff7a12" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>MIDI OUT → Serum</div>
+ <div class="gear">⚙</div>
+</header>
+<div class="main">
+ <div class="editor">
+  <div class="tabs">
+   <div class="t on">Progressão</div><div class="t">Histórico</div>
+   <div class="sp"></div>
+   <div class="lbl" style="margin-right:4px">Compassos</div>
+   <div class="seg"><div>2</div><div class="on">4</div><div>8</div></div>
+   <div class="seg" style="margin-left:8px"><div class="on">Acordes</div><div>Baixo</div><div>Tudo</div></div>
+  </div>
+  <div id="grid"></div>
+ </div>
+ <div class="insp">
+  <div class="lbl">Acorde selecionado · 4 de 7</div>
+  <div style="display:flex;align-items:baseline;gap:12px;margin:12px 0 4px"><div style="font-size:46px;font-weight:700;letter-spacing:-.02em">Fm9</div><div style="font-size:13px;color:#e6b26a;font-weight:600;background:#2a1f12;padding:4px 9px;border-radius:6px">iv · Subdominante</div></div>
+  <div class="small" style="margin-bottom:16px">F · A♭ · C · E♭ · G</div>
+  <div id="mini" style="height:58px;margin-bottom:22px;position:relative"></div>
+  <div class="lbl" style="margin-bottom:9px">Forma</div>
+  <div class="seg" style="margin-bottom:20px"><div>Fechado</div><div class="on">Aberto</div><div>Drop 2</div><div>Spread</div></div>
+  <div class="lbl" style="margin-bottom:9px">Trocar por</div>
+  <div class="alt">Fm7 <em>mais simples</em></div>
+  <div class="alt">D♭maj7 <em>mesma função</em></div>
+  <div class="alt">A♭6/F <em>mais aberto</em></div>
+  <div class="alt">B♭m9 <em>empréstimo</em></div>
+  <div style="display:flex;gap:14px;margin-top:18px">
+   <div style="flex:1"><div class="lbl" style="margin-bottom:9px">Inversão</div><div class="seg"><div class="on">Raiz</div><div>1ª</div><div>2ª</div></div></div>
+   <div><div class="lbl" style="margin-bottom:9px">Oitava</div><div class="seg"><div>−</div><div class="on">0</div><div>+</div></div></div>
+  </div>
+ </div>
+</div>
+<div class="foot">
+ <div class="panel" style="flex:1;display:flex;flex-direction:column">
+  <div class="lbl" style="margin-bottom:16px">Caráter</div>
+  <div class="knobs" id="knobs"></div>
+ </div>
+ <div class="panel" style="width:300px;display:flex;flex-direction:column;gap:12px">
+  <div style="display:flex;justify-content:space-between"><div class="lbl">Som de prévia</div><div class="small">‹ ›</div></div>
+  <div style="font-size:20px;font-weight:700">Felt Piano</div>
+  <div class="small" style="margin-top:-8px">Keys · quente e abafado</div>
+  <svg width="258" height="54" id="wave"></svg>
+  <div style="display:flex;gap:8px"><div class="seg" style="flex:1"><div class="on">Acordes</div><div>+ Baixo</div><div>+ Batida</div></div></div>
+ </div>
+ <div style="width:340px;display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start">
+  <div class="btn"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 1l9 5-9 5z" fill="#d6dbe4"/></svg>OUVIR</div>
+  <div class="btn">↻ VARIAÇÃO</div>
+  <div class="btn go" style="grid-column:span 2">✦ GERAR PROGRESSÃO</div>
+  <div class="btn drag" style="grid-column:span 2;height:52px">⠿ ARRASTE O MIDI PRA DAW</div>
+ </div>
+</div>
+</div>
+<script>
+const W=1204,H=552,KB=52,LANE=58,RUL=26,BEATS=16,PX=(W-KB)/BEATS;
+const g=document.getElementById('grid');
+const el=(t,s,h)=>{const e=document.createElement(t);Object.assign(e.style,s);if(h)e.innerHTML=h;return e};
+const LO=41,HI=77,rows=HI-LO+1,RH=(H-RUL-LANE-10)/rows,top0=RUL+LANE+10;
+const blk=n=>[1,3,6,8,10].includes(n%12);
+// ruler
+for(let b=0;b<=BEATS;b++){const x=KB+b*PX;
+ g.appendChild(el('div',{position:'absolute',left:x+'px',top:(b%4?14:0)+'px',width:'1px',height:(b%4?12:H)+'px',background:b%4?'#232834':'#1d212a'}));
+ if(b%4==0&&b<BEATS)g.appendChild(el('div',{position:'absolute',left:x+8+'px',top:'2px',fontSize:'11px',color:'#6b7383',fontWeight:600},String(b/4+1)));}
+g.appendChild(el('div',{position:'absolute',left:'0px',top:top0+'px',width:KB-4+'px',height:rows*RH+'px',background:'#c9cdd6',borderRadius:'0 4px 4px 0'}));
+// rows
+for(let p=LO;p<=HI;p++){const y=top0+(HI-p)*RH;
+ g.appendChild(el('div',{position:'absolute',left:KB+'px',top:y+'px',width:(W-KB)+'px',height:RH+'px',background:blk(p)?'#0d1015':'#10131a',borderBottom:p%12==0?'1px solid #1f232c':'none'}));
+ if(blk(p))g.appendChild(el('div',{position:'absolute',left:'0px',top:y+1+'px',width:'30px',height:RH-2+'px',background:'#1a1d24',borderRadius:'0 3px 3px 0',zIndex:2}));
+ if(blk(p))g.appendChild(el('div',{position:'absolute',left:'30px',top:y+RH/2+'px',width:KB-34+'px',height:'1px',background:'#8d929c',zIndex:1}));
+ if(p%12==0||p%12==5)g.appendChild(el('div',{position:'absolute',left:'0px',top:y+RH-1+'px',width:KB-4+'px',height:'1px',background:'#8d929c',zIndex:1}));
+ if(p%12==0)g.appendChild(el('div',{position:'absolute',left:'32px',top:y+1+'px',fontSize:'8.5px',color:'#5a606c',fontWeight:700,zIndex:3},'C'+(p/12-1)));}
+// beat lines over roll
+for(let b=0;b<=BEATS;b++)g.appendChild(el('div',{position:'absolute',left:KB+b*PX+'px',top:top0+'px',width:'1px',height:rows*RH+'px',background:b%4?'#ffffff08':'#ffffff14'}));
+const F={t:['#ff7a12','#2a170a'],s:['#e6b26a','#241c10'],d:['#ff5470','#2a1016']};
+const chords=[
+ ['Cm9','i','t',0,4,[48,55,63,67,70,74]],
+ ['A♭maj7','VI','s',4,2,[44,51,60,67,72]],
+ ['B♭6','VII','d',6,2,[46,53,62,67,70]],
+ ['Fm9','iv','s',8,4,[41,48,56,63,67,72]],
+ ['A♭maj7','VI','s',12,2,[44,51,60,67,72]],
+ ['G7sus','V','d',14,1,[43,50,60,65,67],'transição'],
+ ['G7','V','d',15,1,[43,50,59,65,67]]];
+chords.forEach((c,i)=>{const [n,deg,f,st,len,notes,tag]=c,x=KB+st*PX+3,w=len*PX-6,sel=i==3;
+ const d=el('div',{position:'absolute',left:x+'px',top:RUL+4+'px',width:w+'px',height:LANE-8+'px',borderRadius:'10px',background:sel?F[f][1]:'#141820',border:'1px solid '+(sel?F[f][0]:'#232834'),padding:'8px 11px',overflow:'hidden'},
+ `<div style="font-size:${len>1?17:14}px;font-weight:700;letter-spacing:-.01em">${n}</div><div style="font-size:10.5px;font-weight:600;color:${F[f][0]};margin-top:2px">${deg}${tag&&len>0?'':''}</div>`);
+ d.appendChild(el('div',{position:'absolute',left:0,top:0,bottom:0,width:'3px',background:F[f][0]}));
+ if(tag)d.appendChild(el('div',{position:'absolute',right:'7px',bottom:'7px',fontSize:'8px',letterSpacing:'.1em',color:'#6b7383',fontWeight:700},''));
+ g.appendChild(d);
+ notes.forEach((p,j)=>{const y=top0+(HI-p)*RH+1;const hum=(j%3)*.03;
+  g.appendChild(el('div',{position:'absolute',left:KB+(st+hum)*PX+2+'px',top:y+'px',width:(len-hum)*PX-5+'px',height:RH-2+'px',borderRadius:'4px',
+   background:`linear-gradient(90deg,${F[f][0]},${F[f][0]}cc)`,opacity:sel?1:.72,boxShadow:sel?`0 0 14px ${F[f][0]}66`:'none',zIndex:4}));});
+});
+// transition tag
+g.appendChild(el('div',{position:'absolute',left:KB+14*PX+'px',top:'-1px',width:2*PX+'px',textAlign:'center',fontSize:'9px',letterSpacing:'.12em',color:'#ff5470',fontWeight:700},'TRANSIÇÃO'));
+g.appendChild(el('div',{position:'absolute',left:KB+4*PX+'px',top:'-1px',width:4*PX+'px',textAlign:'center',fontSize:'9px',letterSpacing:'.12em',color:'#e6b26a',fontWeight:700},'ALTERNÂNCIA'));
+// edited note handle
+const ey=top0+(HI-72)*RH+1;g.appendChild(el('div',{position:'absolute',left:KB+12*PX-2+'px',top:ey-1+'px',width:'7px',height:RH+'px',background:'#fff',borderRadius:'2px',zIndex:6}));
+// playhead
+const ph=KB+9.3*PX;g.appendChild(el('div',{position:'absolute',left:ph+'px',top:'0',width:'2px',height:H+'px',background:'#fff',opacity:.85,zIndex:7,boxShadow:'0 0 10px #fff8'}));
+g.appendChild(el('div',{position:'absolute',left:ph-5+'px',top:'0',width:0,height:0,borderLeft:'6px solid transparent',borderRight:'6px solid transparent',borderTop:'8px solid #fff',zIndex:7}));
+// mini keyboard
+const m=document.getElementById('mini');const on=[53,56,60,63,67];let wx=0;const ww=292/21;
+for(let p=48;p<84;p++){if(blk(p))continue;m.appendChild(el('div',{position:'absolute',left:wx+'px',top:0,width:ww-2+'px',height:'58px',borderRadius:'0 0 4px 4px',background:on.includes(p)?'#e6b26a':'#c9cdd6'}));wx+=ww;}
+wx=0;for(let p=48;p<84;p++){if(blk(p)){m.appendChild(el('div',{position:'absolute',left:wx-ww*0.32+'px',top:0,width:ww*0.62+'px',height:'34px',borderRadius:'0 0 3px 3px',background:on.includes(p)?'#e6b26a':'#1a1d24',zIndex:2}));}else wx+=ww;}
+// knobs
+const K=[['Movimento','Normal',.55,true],['Complexidade','Rica',.7],['Tensão','Média',.45],['Riqueza','Cheia',.62],['Humanizar','Leve',.3]];
+const kn=document.getElementById('knobs');
+K.forEach(([n,v,val,acc])=>{const r=36,c=2*Math.PI*r,arc=c*.75;const s=`<svg width="96" height="96" viewBox="0 0 96 96">
+<circle cx="48" cy="48" r="${r}" fill="none" stroke="#1f242e" stroke-width="5" stroke-linecap="round" stroke-dasharray="${arc} ${c}" transform="rotate(135 48 48)"/>
+<circle cx="48" cy="48" r="${r}" fill="none" stroke="${acc?'#ff7a12':'#d6dbe4'}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${arc*val} ${c}" transform="rotate(135 48 48)"/>
+<circle cx="48" cy="48" r="25" fill="url(#kg)" stroke="#2a303c"/><defs><linearGradient id="kg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232833"/><stop offset="1" stop-color="#14171e"/></linearGradient></defs>
+<line x1="48" y1="48" x2="${48+19*Math.cos((135+270*val)*Math.PI/180)}" y2="${48+19*Math.sin((135+270*val)*Math.PI/180)}" stroke="#eef1f6" stroke-width="3" stroke-linecap="round"/></svg>`;
+ kn.appendChild(el('div',{},`<div class="k">${s}<div class="lbl" style="color:#9aa3b2">${n}</div><div class="v">${v}</div></div>`));});
+// wave
+let wp='';for(let i=0;i<86;i++){const h=4+Math.abs(Math.sin(i*.37)*Math.exp(-((i%22)/14)))*40;wp+=`<rect x="${i*3}" y="${27-h/2}" width="1.8" height="${h}" rx="1" fill="${i<40?'#ff7a12':'#343a47'}"/>`}
+document.getElementById('wave').innerHTML=wp;
+</script></body></html>

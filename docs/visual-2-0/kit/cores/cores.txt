@@ -1,0 +1,32 @@
+CHORD CODE 2.0 · CORES (tiradas do código do plugin)
+
+DESTAQUE
+Laranja Chord        #FF5A0A   rgb(255, 90, 10)    botões, ativo, gradiente (início)
+Laranja Marca        #FF7A12   rgb(255, 122, 18)   "CODE" no logo, tônica
+Laranja Claro        #FF8C3A   rgb(255, 140, 58)   textos de valor, ícones
+Âmbar                #FFB23D   rgb(255, 178, 61)   brilho do gradiente
+Gradiente principal  #FF5A0A → #FF9F3C → #FF8C3A  (de baixo/esquerda para cima/direita)
+
+FUNÇÃO DOS ACORDES
+Tônica               #FF7A12   repouso
+Subdominante (areia) #E6B26A   afasta
+Dominante (rosa)     #FF5470   tensão
+
+FUNDOS E SUPERFÍCIES
+Fundo                #0B0D11
+Fundo topo           #0E1116
+Painel               #0F1217
+Superfície           #12151B
+Superfície elevada   #181C24
+Hover                #1F242E
+Borda                #262B36
+Borda suave          #1C2028
+
+TEXTO
+Texto principal      #F2F4F8
+Texto secundário     #9AA3B2
+Texto apagado        #5F6878
+
+OUTRAS
+Sucesso (licença)    #3DDC84
+Atualização          #FFD23A
