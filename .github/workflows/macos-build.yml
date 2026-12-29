@@ -32,7 +32,7 @@ concurrency:
 jobs:
   build:
     name: Universal VST3 and AU
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 45
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 3

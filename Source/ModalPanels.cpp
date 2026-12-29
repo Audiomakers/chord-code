@@ -185,109 +185,132 @@ void PanelButton::paintButton(juce::Graphics& g, bool over, bool down) {
 // ---------------------------------------------------------------------------
 
 SettingsPanel::SettingsPanel(Model m) : model(std::move(m)) {
-    int x = 18, y = 152;
-    for (size_t i = 0; i < bpmValues.size(); ++i) {
-        bpmAreas[i] = { (float) x, (float) y, 70.0f, 32.0f };
-        x += 77;
-        if (i == 3) { x = 18; y += 38; }
-    }
-    const float chipWidth = ((float) panelWidth - 36.0f - 4.0f * 7.0f) / 5.0f;
+    const float chip = (colWidth - 3.0f * 7.0f) / 4.0f;
+    for (size_t i = 0; i < bpmValues.size(); ++i)
+        bpmAreas[i] = { leftX + (float) (i % 4) * (chip + 7.0f), i < 4 ? 152.0f : 190.0f, chip, 32.0f };
+    const float scaleChip = (colWidth - 4.0f * 6.0f) / 5.0f;
     for (size_t i = 0; i < scaleAreas.size(); ++i)
-        scaleAreas[i] = { 18.0f + (float) i * (chipWidth + 7.0f), 290.0f, chipWidth, 32.0f };
+        scaleAreas[i] = { leftX + (float) i * (scaleChip + 6.0f), 290.0f, scaleChip, 32.0f };
     addAndMakeVisible(updates);
+    addAndMakeVisible(manual);
     updates.onClick = [this] { if (model.checkForUpdates) model.checkForUpdates(); };
+    manual.onClick = [this] { if (model.openManual) model.openManual(); };
     updates.showUpdateDot = model.updateAvailable && model.updateAvailable();
     if (updates.showUpdateDot) startTimerHz(30);
-    setSize(panelWidth, 594);
+    setSize(panelWidth, panelHeight);
 }
 
 void SettingsPanel::resized() {
-    updates.setBounds(18, 492, panelWidth - 36, 42);
+    manual.setBounds((int) rightX, 190, (int) colWidth, 40);
+    updates.setBounds((int) leftX, 404, (int) colWidth, 42);
+}
+
+namespace {
+void columnLabel(juce::Graphics& g, const juce::String& text, float x, float y) {
+    g.setColour(juce::Colour(textSecondary));
+    g.setFont(labelFont(11.5f));
+    g.drawText(text, juce::Rectangle<float>(x, y, 300.0f, 16.0f), juce::Justification::centredLeft);
+}
+void columnNote(juce::Graphics& g, const juce::String& text, float x, float y, float w) {
+    g.setColour(juce::Colour(textQuiet));
+    g.setFont(font(12.0f));
+    g.drawText(text, juce::Rectangle<float>(x, y, w, 18.0f), juce::Justification::centredLeft);
+}
+void drawChip(juce::Graphics& g, juce::Rectangle<float> chip, const juce::String& text, bool active, bool over, bool dim) {
+    if (active) { g.setGradientFill(accentGradient(chip)); g.fillRoundedRectangle(chip, 8.0f); }
+    else {
+        g.setColour(over ? juce::Colour(surfaceHover) : juce::Colour(surfaceRaised));
+        g.fillRoundedRectangle(chip, 8.0f);
+        g.setColour(over ? juce::Colour(orange).withAlpha(0.7f) : juce::Colour(border));
+        g.drawRoundedRectangle(chip.reduced(0.5f), 8.0f, 1.0f);
+    }
+    g.setColour(active ? juce::Colour(0xff160904) : dim ? juce::Colour(textSecondary) : juce::Colour(textPrimary));
+    g.setFont(semi(14.0));
+    g.drawText(text, chip, juce::Justification::centred);
+}
+// An open book, for the manual card.
+void drawBook(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour colour) {
+    juce::Path p;
+    const float x = r.getX(), y = r.getY(), w = r.getWidth(), h = r.getHeight(), cx = r.getCentreX();
+    p.startNewSubPath(cx, y + h * 0.22f);
+    p.quadraticTo(cx - w * 0.22f, y + h * 0.08f, x + w * 0.04f, y + h * 0.14f);
+    p.lineTo(x + w * 0.04f, y + h * 0.84f);
+    p.quadraticTo(cx - w * 0.22f, y + h * 0.78f, cx, y + h * 0.92f);
+    p.quadraticTo(cx + w * 0.22f, y + h * 0.78f, x + w * 0.96f, y + h * 0.84f);
+    p.lineTo(x + w * 0.96f, y + h * 0.14f);
+    p.quadraticTo(cx + w * 0.22f, y + h * 0.08f, cx, y + h * 0.22f);
+    p.lineTo(cx, y + h * 0.92f);
+    g.setColour(colour);
+    g.strokePath(p, juce::PathStrokeType(1.75f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
 }
 
 void SettingsPanel::paint(juce::Graphics& g) {
     drawCard(g, getLocalBounds().toFloat());
     const bool synced = model.isSynced();
-    const int manual = model.manualBpm();
+    const int manualBpm = model.manualBpm();
     const float width = (float) panelWidth;
 
-    drawBrandMark(g, { 18.0f, 18.0f, 34.0f, 34.0f });
+    drawBrandMark(g, { leftX, 18.0f, 34.0f, 34.0f });
     g.setColour(juce::Colour(textSecondary));
     g.setFont(labelFont(11.5f));
-    g.drawText(utf("CONFIGURAÇÕES"), 62, 17, 200, 16, juce::Justification::centredLeft);
+    g.drawText(utf("CONFIGURAÇÕES"), 64, 17, 200, 16, juce::Justification::centredLeft);
     g.setColour(juce::Colour(textPrimary));
     g.setFont(font(18.0f, true));
-    g.drawText("Chord Code", 62, 32, 130, 24, juce::Justification::centredLeft);
-    drawVersionPill(g, { 172.0f, 34.0f, 62.0f, 22.0f });
+    g.drawText("Chord Code", 64, 32, 130, 24, juce::Justification::centredLeft);
+    drawVersionPill(g, { 174.0f, 34.0f, 62.0f, 22.0f });
     drawCloseIcon(g, closeArea(), isOver(closeArea()));
     drawDivider(g, 70.0f, width);
+    g.setColour(juce::Colour(borderQuiet));
+    g.fillRect(width * 0.5f, 84.0f, 1.0f, 268.0f);   // between the columns
 
-    // Tempo: sync switch, then manual BPM chips.
-    sectionLabel(g, "TEMPO", 80.0f);
+    // ---- left: tempo
+    columnLabel(g, "TEMPO", leftX, 80.0f);
     auto row = syncRow();
     g.setColour(isOver(row) ? juce::Colour(surfaceHover) : juce::Colour(surfaceRaised));
     g.fillRoundedRectangle(row, 10.0f);
     g.setColour(juce::Colour(textPrimary));
     g.setFont(semi(14.5));
-    g.drawText(utf("Sincronizar BPM"), row.withTrimmedLeft(12.0f).toNearestInt(), juce::Justification::centredLeft);
+    g.drawText(utf("Sincronizar com a DAW"), row.withTrimmedLeft(12.0f).toNearestInt(), juce::Justification::centredLeft);
     auto track = juce::Rectangle<float>(40.0f, 22.0f).withCentre({ row.getRight() - 32.0f, row.getCentreY() });
     if (synced) g.setGradientFill(accentGradient(track)); else g.setColour(juce::Colour(0xff2a2f37));
     g.fillRoundedRectangle(track, 11.0f);
     g.setColour(juce::Colour(textPrimary));
     g.fillEllipse(juce::Rectangle<float>(16.0f, 16.0f).withCentre({ synced ? track.getRight() - 11.0f : track.getX() + 11.0f, track.getCentreY() }));
-    if (synced) {
-        g.setColour(juce::Colour(textSecondary));
-        g.setFont(font(12.5f));
-        g.drawText(utf("projeto: ") + juce::String(model.hostBpm()) + " BPM", row.withTrimmedRight(62.0f).toNearestInt(),
-                   juce::Justification::centredRight);
-    }
+    for (size_t i = 0; i < bpmValues.size(); ++i)
+        drawChip(g, bpmAreas[i], juce::String(bpmValues[i]), !synced && manualBpm == bpmValues[i], isOver(bpmAreas[i]), synced);
+    columnNote(g, synced ? utf("Seguindo o projeto: ") + juce::String(model.hostBpm()) + " BPM"
+                         : utf("BPM livre. Escolher um desliga a sincronização."), leftX, 228.0f, colWidth);
 
-    for (size_t i = 0; i < bpmValues.size(); ++i) {
-        const auto chip = bpmAreas[i];
-        const bool active = !synced && manual == bpmValues[i];
-        const bool over = isOver(chip);
-        if (active) { g.setGradientFill(accentGradient(chip)); g.fillRoundedRectangle(chip, 8.0f); }
-        else {
-            g.setColour(over ? juce::Colour(surfaceHover) : juce::Colour(surfaceRaised));
-            g.fillRoundedRectangle(chip, 8.0f);
-            g.setColour(over ? juce::Colour(orange).withAlpha(0.7f) : juce::Colour(border));
-            g.drawRoundedRectangle(chip.reduced(0.5f), 8.0f, 1.0f);
-        }
-        g.setColour(active ? juce::Colour(0xff160904) : synced ? juce::Colour(textSecondary) : juce::Colour(textPrimary));
-        g.setFont(semi(14.5));
-        g.drawText(juce::String(bpmValues[i]), chip, juce::Justification::centred);
-    }
-    g.setColour(juce::Colour(textQuiet));
-    g.setFont(font(12.0f));
-    g.drawText(utf("Escolher um BPM desliga a sincronização"), 18, 228, panelWidth - 36, 18, juce::Justification::centredLeft);
-    drawDivider(g, 258.0f, width);
-
-    // Window: default size for every new Chord Code window on this computer.
-    sectionLabel(g, "JANELA", 268.0f);
+    // ---- left: window
+    columnLabel(g, "JANELA", leftX, 268.0f);
     const float currentScale = model.windowScale ? model.windowScale() : 1.0f;
-    for (size_t i = 0; i < scaleAreas.size(); ++i) {
-        const auto chip = scaleAreas[i];
-        const bool active = std::abs(currentScale - windowScales[i]) < 0.01f;
-        const bool over = isOver(chip);
-        if (active) { g.setGradientFill(accentGradient(chip)); g.fillRoundedRectangle(chip, 8.0f); }
-        else {
-            g.setColour(over ? juce::Colour(surfaceHover) : juce::Colour(surfaceRaised));
-            g.fillRoundedRectangle(chip, 8.0f);
-            g.setColour(over ? juce::Colour(orange).withAlpha(0.7f) : juce::Colour(border));
-            g.drawRoundedRectangle(chip.reduced(0.5f), 8.0f, 1.0f);
-        }
-        g.setColour(active ? juce::Colour(0xff160904) : juce::Colour(textPrimary));
-        g.setFont(semi(14.5));
-        g.drawText(juce::String(juce::roundToInt(windowScales[i] * 100.0f)) + "%", chip, juce::Justification::centred);
-    }
-    g.setColour(juce::Colour(textQuiet));
-    g.setFont(font(12.0f));
-    g.drawText(utf("Tamanho padrão ao abrir o Chord Code"), 18, 328, panelWidth - 36, 18,
-               juce::Justification::centredLeft);
-    drawDivider(g, 358.0f, width);
+    for (size_t i = 0; i < scaleAreas.size(); ++i)
+        drawChip(g, scaleAreas[i], juce::String(juce::roundToInt(windowScales[i] * 100.0f)) + "%",
+                 std::abs(currentScale - windowScales[i]) < 0.01f, isOver(scaleAreas[i]), false);
+    columnNote(g, utf("Tamanho padrão ao abrir o Chord Code"), leftX, 328.0f, colWidth);
 
-    // License: who this copy is registered to.
-    sectionLabel(g, utf("LICENÇA"), 368.0f);
+    // ---- right: help (the manual)
+    columnLabel(g, "AJUDA", rightX, 80.0f);
+    const juce::Rectangle<float> card { rightX, 100.0f, colWidth, 80.0f };
+    g.setColour(juce::Colour(surfaceRaised));
+    g.fillRoundedRectangle(card, 10.0f);
+    const juce::Rectangle<float> badge { card.getX() + 14.0f, card.getY() + 16.0f, 48.0f, 48.0f };
+    g.setColour(juce::Colour(orange).withAlpha(0.12f));
+    g.fillRoundedRectangle(badge, 12.0f);
+    drawBook(g, badge.reduced(12.0f), juce::Colour(orangeLight));
+    g.setColour(juce::Colour(textPrimary));
+    g.setFont(semi(15.0));
+    g.drawText(utf("Manual do Chord Code"), juce::Rectangle<float>(badge.getRight() + 14.0f, card.getY() + 16.0f, 220.0f, 22.0f), juce::Justification::centredLeft);
+    g.setColour(juce::Colour(textSecondary));
+    g.setFont(font(12.5f));
+    g.drawFittedText(utf("Cada tela e cada controle, com passo a passo e dicas de produção."),
+                     juce::Rectangle<float>(badge.getRight() + 14.0f, card.getY() + 38.0f, card.getRight() - badge.getRight() - 26.0f, 32.0f).toNearestInt(),
+                     juce::Justification::topLeft, 2, 1.0f);
+    columnNote(g, utf("Abre no leitor de PDF do computador"), rightX, 234.0f, colWidth);
+
+    // ---- right: license
+    columnLabel(g, utf("LICENÇA"), rightX, 268.0f);
     auto lic = licenseRow();
     g.setColour(juce::Colour(surfaceRaised));
     g.fillRoundedRectangle(lic, 10.0f);
@@ -307,15 +330,36 @@ void SettingsPanel::paint(juce::Graphics& g) {
     g.setColour(isOver(link) ? juce::Colour(orangeLight) : juce::Colour(textSecondary));
     g.setFont(semi(12.5));
     g.drawText("Trocar", link, juce::Justification::centredRight);
-    drawDivider(g, 460.0f, width);
 
-    sectionLabel(g, utf("ATUALIZAÇÕES"), 470.0f);
+    drawDivider(g, 362.0f, width);
+
+    // ---- bottom: updates | shortcuts
+    columnLabel(g, utf("ATUALIZAÇÕES"), leftX, 380.0f);
+    columnNote(g, utf("Versão instalada: ") + JucePlugin_VersionString, leftX, 452.0f, colWidth);
+    columnLabel(g, "ATALHOS", rightX, 380.0f);
+    static const char* const keys[][2] {
+        { "Espaço", "play / stop" },
+        { "Clique no acorde", "leva o cursor até ele" },
+        { "Botão direito no acorde", "ouvir, trocar, dividir, travar" },
+        { "Duplo clique (FX, master)", "volta o knob ao padrão" },
+    };
+    float y = 402.0f;
+    for (const auto& k : keys) {
+        g.setColour(juce::Colour(textPrimary));
+        g.setFont(semi(12.5));
+        g.drawText(utf(k[0]), juce::Rectangle<float>(rightX, y, 150.0f, 16.0f), juce::Justification::centredLeft);
+        g.setColour(juce::Colour(textSecondary));
+        g.setFont(font(12.5f));
+        g.drawText(utf(k[1]), juce::Rectangle<float>(rightX + 150.0f, y, colWidth - 150.0f, 16.0f), juce::Justification::centredLeft);
+        y += 18.0f;
+    }
+
+    drawDivider(g, 488.0f, width);
     g.setColour(juce::Colour(textQuiet));
     g.setFont(labelFont(11.0f));
-    g.drawText("BY AUDIO MAKERS", 18, 548, panelWidth - 36, 16, juce::Justification::centredLeft);
+    g.drawText("BY AUDIO MAKERS", (int) leftX, 502, 200, 16, juce::Justification::centredLeft);
     g.setFont(font(11.0f));
-    g.drawText(utf("Piano: Upright Piano KW, FreePats (CC0) · Batidas: AMKR Formula 30"), 18, 564, panelWidth - 36, 16,
-               juce::Justification::centredLeft);
+    g.drawText(utf("Piano: Upright Piano KW, FreePats (CC0) · Batidas: AMKR Formula 30"), (int) rightX - 60, 502, (int) colWidth + 60, 16, juce::Justification::centredRight);
 }
 
 void SettingsPanel::mouseUp(const juce::MouseEvent& e) {

@@ -130,13 +130,52 @@ void setNumber(HKEY key, const wchar_t* name, DWORD value) {
     RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value));
 }
 
+// An older uninstaller asked Windows to delete itself and the app folder at the next restart.
+// Installing again before that restart lost the new uninstaller at boot ("Desinstalar" gave an
+// error in Apps). Drop those pending deletes for our folder before installing.
+void cancelPendingDeletes() {
+    HKEY key {};
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\Session Manager", 0,
+                      KEY_READ | KEY_WRITE | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS) return;
+    DWORD type = 0, size = 0;
+    if (RegQueryValueExW(key, L"PendingFileRenameOperations", nullptr, &type, nullptr, &size) == ERROR_SUCCESS
+        && type == REG_MULTI_SZ && size > 0) {
+        std::vector<wchar_t> data(size / sizeof(wchar_t) + 2, L'\0');
+        if (RegQueryValueExW(key, L"PendingFileRenameOperations", nullptr, nullptr, reinterpret_cast<BYTE*>(data.data()), &size) == ERROR_SUCCESS) {
+            std::vector<std::wstring> entries;
+            for (size_t i = 0; i < data.size() && data[i] != L'\0';) { std::wstring e(&data[i]); i += e.size() + 1; entries.push_back(e); }
+            auto lower = [](std::wstring v) { std::transform(v.begin(), v.end(), v.begin(), ::towlower); return v; };
+            const auto ours = lower(appFolder());
+            std::vector<wchar_t> kept;
+            bool changed = false;
+            for (size_t i = 0; i + 1 < entries.size(); i += 2) {
+                const bool isDelete = entries[i + 1].empty();
+                if (isDelete && lower(entries[i]).find(ours) != std::wstring::npos) { changed = true; continue; }
+                for (int k = 0; k < 2; ++k) { kept.insert(kept.end(), entries[i + k].begin(), entries[i + k].end()); kept.push_back(L'\0'); }
+            }
+            if (changed) {
+                if (kept.empty()) RegDeleteValueW(key, L"PendingFileRenameOperations");
+                else {
+                    kept.push_back(L'\0');
+                    RegSetValueExW(key, L"PendingFileRenameOperations", 0, REG_MULTI_SZ, reinterpret_cast<const BYTE*>(kept.data()),
+                                   static_cast<DWORD>(kept.size() * sizeof(wchar_t)));
+                }
+            }
+        }
+    }
+    RegCloseKey(key);
+}
+
 // Copies this installer next to the app as its uninstaller and lists it in "Apps instalados".
 bool registerUninstaller(const std::wstring& vstBundle, std::wstring& error) {
     wchar_t self[MAX_PATH] {};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     const auto uninstaller = appFolder() + L"\\Desinstalar Chord Code.exe";
     if (!ensureDirectory(appFolder(), error)) return false;
-    if (!CopyFileW(self, uninstaller.c_str(), FALSE)) {
+    SetFileAttributesW(uninstaller.c_str(), FILE_ATTRIBUTE_NORMAL);
+    if (!CopyFileW(self, uninstaller.c_str(), FALSE)
+        && !(MoveFileExW(uninstaller.c_str(), (uninstaller + L".old").c_str(), MOVEFILE_REPLACE_EXISTING)
+             && (MoveFileExW((uninstaller + L".old").c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT), CopyFileW(self, uninstaller.c_str(), FALSE)))) {
         error = L"Não foi possível preparar o desinstalador.\n\n" + lastError();
         return false;
     }
@@ -173,10 +212,42 @@ std::wstring browseFolder(HWND owner) {
     CoTaskMemFree(list);
     return ok ? std::wstring(path) : std::wstring();
 }
+// Removes one path; while the DAW or the app still holds it, asks to close them and retry.
+bool removeWithRetry(const std::wstring& path) {
+    for (;;) {
+        std::wstring error;
+        if (removeTreeIfPresent(path, error)) return true;
+        if (MessageBoxW(nullptr, (L"Feche a sua DAW (FL Studio, Ableton...) e o Chord Code, depois clique em Repetir.\n\n"
+                                  L"Não foi possível remover:\n" + path).c_str(),
+                        appTitle, MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY) return false;
+    }
+}
+
+// Stage 1 (the "Desinstalar Chord Code.exe" in Program Files): a running program cannot delete
+// itself, so it copies itself to TEMP and lets the copy do the work.
 int uninstall() {
     if (MessageBoxW(nullptr, L"Remover o Chord Code deste computador?", appTitle, MB_YESNO | MB_ICONQUESTION) != IDYES)
         return 0;
-    std::wstring error, bundle;
+    wchar_t self[MAX_PATH] {}, temp[MAX_PATH] {};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    GetTempPathW(MAX_PATH, temp);
+    const std::wstring copy = std::wstring(temp) + L"Chord Code Uninstall " + std::to_wstring(GetCurrentProcessId()) + L".exe";
+    if (CopyFileW(self, copy.c_str(), FALSE)) {
+        std::wstring command = L"\"" + copy + L"\" --uninstall-now";
+        STARTUPINFOW startup { sizeof(startup) };
+        PROCESS_INFORMATION process {};
+        if (CreateProcessW(copy.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, temp, &startup, &process)) {
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return 0;
+        }
+    }
+    return -1;   // could not stage: remove from here (the uninstaller itself stays until restart)
+}
+
+// Stage 2: removes the plugin, the app, the shortcuts, the uninstaller and the folder.
+int uninstallNow(bool fromTemp) {
+    std::wstring bundle;
     HKEY key {};
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, uninstallKey, 0, KEY_READ | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS) {
         wchar_t value[MAX_PATH] {};
@@ -185,20 +256,31 @@ int uninstall() {
             bundle = value;
         RegCloseKey(key);
     }
-    bool ok = (bundle.empty() || removeTreeIfPresent(bundle, error))
-           && removeTreeIfPresent(appFolder() + L"\\Chord Code.exe", error);
+    if (bundle.empty()) bundle = knownFolder(FOLDERID_ProgramFilesCommon) + L"\\VST3\\Chord Code.vst3";
+    const bool ok = removeWithRetry(bundle) && removeWithRetry(appFolder() + L"\\Chord Code.exe");
+    if (! ok) {   // keep the entry in Apps so it can be run again
+        MessageBoxW(nullptr, L"A desinstalação foi cancelada. Nada foi apagado do registro: rode o desinstalador de novo quando quiser.",
+                    appTitle, MB_OK | MB_ICONINFORMATION);
+        return 1;
+    }
     DeleteFileW(desktopLink().c_str());
     DeleteFileW(startMenuLink().c_str());
     RemoveDirectoryW((knownFolder(FOLDERID_CommonPrograms) + L"\\Audio Makers").c_str());
     RegDeleteKeyExW(HKEY_LOCAL_MACHINE, uninstallKey, KEY_WOW64_64KEY, 0);
-    // The uninstaller cannot delete itself while running; Windows removes it on the next restart.
     wchar_t self[MAX_PATH] {};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    MoveFileExW(self, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-    MoveFileExW(appFolder().c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
-    MessageBoxW(nullptr, ok ? L"O Chord Code foi removido." : error.c_str(), appTitle,
-                MB_OK | (ok ? MB_ICONINFORMATION : MB_ICONWARNING));
-    return ok ? 0 : 1;
+    const auto uninstaller = appFolder() + L"\\Desinstalar Chord Code.exe";
+    if (fromTemp) {
+        for (int attempt = 0; attempt < 20 && ! DeleteFileW(uninstaller.c_str()) && GetFileAttributesW(uninstaller.c_str()) != INVALID_FILE_ATTRIBUTES; ++attempt)
+            Sleep(150);   // stage 1 is still closing
+        RemoveDirectoryW(appFolder().c_str());
+        RemoveDirectoryW((knownFolder(FOLDERID_ProgramFiles) + L"\\Audio Makers").c_str());
+    } else {
+        MoveFileExW(self, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    }
+    MessageBoxW(nullptr, L"O Chord Code foi removido.", appTitle, MB_OK | MB_ICONINFORMATION);
+    if (fromTemp) MoveFileExW(self, nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);   // the TEMP copy
+    return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -447,6 +529,7 @@ bool install(HWND window) {
     std::wstring error, bundle;
     state.page = Page::installing;
     setProgress(window, 0.05f, L"Preparando...");
+    cancelPendingDeletes();
 
     if (state.installVst) {
         setProgress(window, 0.2f, L"Instalando o plugin VST3...");
@@ -634,7 +717,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     int argc = 0;
     auto** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     int result = 0;
-    if (argc > 1 && wcscmp(argv[1], L"--uninstall") == 0) result = uninstall();
+    if (argc > 1 && wcscmp(argv[1], L"--uninstall") == 0) { result = uninstall(); if (result < 0) result = uninstallNow(false); }
+    else if (argc > 1 && wcscmp(argv[1], L"--uninstall-now") == 0) result = uninstallNow(true);
     else if (argc > 2 && wcscmp(argv[1], L"--screenshot") == 0) result = saveScreenshots(argv[2]);
     else {
         state.vstRoot = knownFolder(FOLDERID_ProgramFilesCommon) + L"\\VST3";

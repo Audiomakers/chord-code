@@ -33,6 +33,7 @@ public:
     // layer: 0 melody, 1 bass, 2 chords
     void noteOn(int pitch, int velocity, int lengthSamples, int layer);
     void allNotesOff();
+    void panic();   // every voice off at once
     // adds one sample: melody and chords to l/r (they go through the Vibe's effects), the bass to the dry pair
     void render(float& l, float& r, float& dryL, float& dryR);
     int activeVoices() const;
@@ -55,11 +56,14 @@ private:
         uint32_t rng { 0x9e3779b9 };
         std::vector<float> ks; int ksPos {}; double ksDelay {}; float ksLoss {}, ksLast {};
         int zone { -1 }; double spos {}, sinc {};   // piano sample being played
+        float holdPh {}, holdL {}, holdR {};        // chip: sample and hold
+        int arpSlot {}, arpCount { 1 }; int64_t arpT0 {}; float arpGate { 1.0f };   // chip: chord arpeggio
     };
     void start(Voice&, const Patch&, int pitch, float vel, int length, int layer, const Voice* legatoFrom);
     void renderVoice(Voice&, float& l, float& r);
     std::array<Voice, 64> voices {};
     double sr { 44100.0 };
+    int64_t clock {};   // samples rendered, the arpeggio's time base
     int kitIndex {};
     float bassLevel { 0.8f }, melodyLevel { 0.8f }, chordLevel { 0.8f };
     std::array<int, 3> centers {};

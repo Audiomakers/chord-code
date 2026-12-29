@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ChordCodePro VERSION 1.4.0 LANGUAGES C CXX)
+project(ChordCodePro VERSION 2.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(APPLE)
@@ -12,7 +12,7 @@ if(NOT JUCE_FOUND AND CCP_FETCH_JUCE)
  FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12)
  FetchContent_MakeAvailable(JUCE)
 endif()
-add_library(chordcode_pro_core STATIC Source/Core/Music.cpp Source/Core/Music.h Source/Core/MidiFile.cpp Source/Core/MidiFile.h)
+add_library(chordcode_pro_core STATIC Source/Core/Music.cpp Source/Core/Music.h Source/Core/MidiFile.cpp Source/Core/MidiFile.h Source/Core/Genres.cpp Source/Core/Genres.h)
 target_include_directories(chordcode_pro_core PUBLIC Source)
 target_compile_features(chordcode_pro_core PUBLIC cxx_std_20)
 set_target_properties(chordcode_pro_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -29,7 +29,7 @@ if(TARGET juce::juce_audio_utils)
  file(GLOB CCP_PIANO CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Piano/*.ogg")
  file(GLOB CCP_DRUMS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Drums/*.wav")
  juce_add_binary_data(ChordCodeProSamples SOURCES
-  ${CCP_PIANO} ${CCP_DRUMS})
+  ${CCP_PIANO} ${CCP_DRUMS} "${CMAKE_CURRENT_SOURCE_DIR}/Assets/Manual/Chord Code Manual.pdf")
  set(CCP_PLUGIN_FORMATS VST3)
  if(APPLE)
   list(APPEND CCP_PLUGIN_FORMATS AU)
@@ -48,7 +48,7 @@ if(TARGET juce::juce_audio_utils)
   VST3_CATEGORIES Instrument Synth
   IS_SYNTH TRUE
   NEEDS_MIDI_INPUT TRUE
-  NEEDS_MIDI_OUTPUT FALSE
+  NEEDS_MIDI_OUTPUT TRUE
   VST3_AUTO_MANIFEST FALSE
   COPY_PLUGIN_AFTER_BUILD FALSE)
  if(APPLE)
@@ -60,16 +60,19 @@ if(TARGET juce::juce_audio_utils)
   Source/PluginProcessor.cpp Source/PluginProcessor.h
   Source/PluginEditor.cpp Source/PluginEditor.h
   Source/UpdateChecker.cpp Source/UpdateChecker.h
+  Source/Link.cpp Source/Link.h
   Source/License.cpp Source/License.h
   Source/ModalPanels.cpp Source/ModalPanels.h
   Source/PreviewSynth.cpp Source/PreviewSynth.h
+  Source/FxChain.cpp Source/FxChain.h
+  Source/FxPage.cpp Source/FxPage.h
   Source/Synth.cpp Source/Synth.h Source/Tone.cpp Source/Tone.h Source/Sets.cpp Source/Sets.h
   Source/DrumMachine.cpp Source/DrumMachine.h
   Source/LookAndFeel.cpp Source/LookAndFeel.h
   Source/ChordCodeTheme.cpp Source/ChordCodeTheme.h
   Source/EmbeddedFonts.cpp Source/EmbeddedFonts.h Source/AMUI.cpp Source/AMUI.h
 )
- target_link_libraries(ChordCodePro PRIVATE chordcode_pro_core ChordCodeProSamples juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+ target_link_libraries(ChordCodePro PRIVATE chordcode_pro_core ChordCodeProSamples juce::juce_audio_utils juce::juce_audio_processors juce::juce_audio_formats juce::juce_gui_basics juce::juce_dsp PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
  target_compile_definitions(ChordCodePro PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_DIRECT2D=0 JUCE_VST3_CAN_REPLACE_VST2=0)
  if(MINGW OR (WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang"))
   target_compile_options(ChordCodePro PRIVATE -Wno-error=date-time)

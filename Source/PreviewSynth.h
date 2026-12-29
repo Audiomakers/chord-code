@@ -13,6 +13,7 @@ public:
     void prepare(double sampleRate, int maximumBlockSize = 512);
     void render(juce::AudioBuffer<float>&, juce::MidiBuffer&);
     void allNotesOff(bool allowTailOff = true);
+    void panic() { synth.panic(); }   // STOP: voices and effect tails silent now
     bool isActive() const;
     void setTimbre(ccp::Timbre);
     void setTempo(double bpm) { synth.setTempo(bpm); }

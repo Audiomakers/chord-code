@@ -45,6 +45,8 @@ public:
     void noteOff(int pitch, int layer) { if (kit >= 0) sets.noteOff(pitch, layer); }
     void setChordPatch(const char* name, float gainDb) { sets.setChordPatch(name, gainDb); }
     void allNotesOff();             // short fade, no click
+    // STOP: every voice and every tail (chorus, delay, reverb) silent at once. Fade the block first.
+    void panic();
     void render(float* left, float* right, int numSamples);
     int activeVoices() const;
     float takeMinLimiterGain() { const float g = minLimiterGain; minLimiterGain = 1.0f; return g; }   // tests: deepest limiting since last call

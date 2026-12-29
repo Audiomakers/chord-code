@@ -1,0 +1,9 @@
+:root {
+  --cc-orange: #ff5a0a; --cc-orange-brand: #ff7a12; --cc-orange-light: #ff8c3a; --cc-amber: #ffb23d;
+  --cc-gradient: linear-gradient(60deg, #ff5a0a 0%, #ff9f3c 85%, #ff8c3a 100%);
+  --cc-tonic: #ff7a12; --cc-subdominant: #e6b26a; --cc-dominant: #ff5470;
+  --cc-bg: #0b0d11; --cc-bg-top: #0e1116; --cc-panel: #0f1217; --cc-surface: #12151b; --cc-surface-raised: #181c24;
+  --cc-hover: #1f242e; --cc-border: #262b36; --cc-border-quiet: #1c2028;
+  --cc-text: #f2f4f8; --cc-text-secondary: #9aa3b2; --cc-text-quiet: #5f6878;
+  --cc-success: #3ddc84; --cc-update: #ffd23a;
+}

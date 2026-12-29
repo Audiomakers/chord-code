@@ -1,0 +1,36 @@
+CHORD CODE 2.0 · TEXTOS PARA CRIATIVOS
+
+FRASES CURTAS (títulos)
+- Progressões prontas em 1 clique.
+- Seus acordes em 1 clique.
+- Acordes de produtor, sem teoria.
+- Gere. Molde. Leve pra DAW.
+- O loop de acordes que faltava no seu beat.
+- Agora com FX.
+
+UMA LINHA
+O Chord Code cria progressões de acordes no tom, no gênero e no clima que você escolher, toca com timbres próprios e manda o MIDI direto pra sua DAW.
+
+NÚMEROS (conferidos no código da versão 2.0)
+- 17 estilos (Padrão, Pop, Trap, Hip-hop, R&B, EDM, House, Lo-fi, Phonk, Indie, Funk brasileiro, Latin, Cinematic, Jazz, Reggaeton, Afrobeats, Neo soul)
+- 13 vibes (Padrão, Melancólico, Emocional, Atmosférico, Divertido, Sombrio, Romântico, Nostálgico, Esperançoso, Misterioso, Tenso, Épico, Agressivo)
+- 9 escalas + automático
+- 24 timbres (Piano, Piano Cinema, Piano Lo-fi, Rhodes, Rhodes Suitcase, Wurlitzer, Piano FM 80s, Clav, Bell Keys, Vibrafone, Órgão House, Pad Quente, Cordas, Stab Deep, Cordas Drill, Pad Escuro, Pad Juno, Pad Dark Trap, Synthwave, Supersaw EDM, Saw Stab, Chiptune, 8-bit Arpejo, Game Boy)
+- LINK: manda os acordes para o Melody Code (canais 1 a 4)
+- 20 grooves + automático pelo gênero
+- 6 efeitos (Filtro, Saturação, Compressor, Estéreo, Delay, Reverb) + 9 presets
+- Loops de 2, 4 ou 8 compassos, até 16 acordes
+- 5 knobs de geração: Movimento, Complexidade, Tensão, Riqueza, Humanizar
+- MIDI OUT ao vivo, SYNC com a DAW, arrastar MIDI e WAV
+- VST3 para Windows (e app standalone)
+
+DESTAQUES (bullets)
+- Gera loops com ritmo harmônico de verdade: acordes trocam no tempo do gênero, com transições.
+- Piano roll com edição de nota, cadeado, dividir, trocar e gravar do teclado.
+- Mexer num knob nunca troca os seus acordes: só o GERAR cria um loop novo.
+- MIDI OUT: mude o loop e ouça no seu sintetizador, ao vivo.
+- Tela de FX com presets prontos: Sala de R&B, Lo-fi Fita, Club Wide, Dark Trap...
+
+CHAMADAS
+- Toque no link e baixe.
+- Teste no seu próximo beat.

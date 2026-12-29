@@ -58,6 +58,7 @@ public:
         // Window size as a fraction of the 100% size; choosing one also makes it the default.
         std::function<float()> windowScale;
         std::function<void(float)> setWindowScale;
+        std::function<void()> openManual;   // the PDF user guide
     };
     static constexpr std::array<float, 5> windowScales { 0.75f, 0.9f, 1.0f, 1.25f, 1.5f };
     explicit SettingsPanel(Model);
@@ -69,16 +70,19 @@ public:
 
 private:
     void timerCallback() override { updates.repaint(); }
-    static constexpr int panelWidth = 340;
+    // Two columns: tempo and window on the left; help, license on the right; updates and shortcuts below.
+    static constexpr int panelWidth = 660, panelHeight = 540;
+    static constexpr float colWidth = 300.0f, leftX = 20.0f, rightX = 340.0f;
     static constexpr std::array<int, 8> bpmValues { 80, 90, 100, 110, 120, 128, 140, 160 };
-    juce::Rectangle<float> syncRow() const { return { 18.0f, 100.0f, (float) panelWidth - 36.0f, 40.0f }; }
-    juce::Rectangle<float> licenseRow() const { return { 18.0f, 390.0f, (float) panelWidth - 36.0f, 54.0f }; }
+    juce::Rectangle<float> syncRow() const { return { leftX, 100.0f, colWidth, 40.0f }; }
+    juce::Rectangle<float> licenseRow() const { return { rightX, 290.0f, colWidth, 54.0f }; }
     juce::Rectangle<float> changeLink() const { return licenseRow().removeFromRight(78.0f).reduced(8.0f, 13.0f); }
     juce::Rectangle<float> closeArea() const { return { (float) panelWidth - 46.0f, 14.0f, 30.0f, 30.0f }; }
     bool isOver(juce::Rectangle<float> r) const { return r.contains(mouse); }
 
     Model model;
     PanelButton updates { juce::String::fromUTF8("VERIFICAR ATUALIZAÇÕES"), false };
+    PanelButton manual { juce::String::fromUTF8("ABRIR O MANUAL (PDF)"), true };
     std::array<juce::Rectangle<float>, 8> bpmAreas {};
     std::array<juce::Rectangle<float>, 5> scaleAreas {};
     juce::Point<float> mouse { -1.0f, -1.0f };

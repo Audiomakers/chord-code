@@ -1,0 +1,5 @@
+Peças editáveis em HTML (abra no Chrome para ver).
+- pecas/pecas.html?k=story&w=1080&h=1920 mostra o story; k pode ser post, story, banner, thumb, fx, bg, bg-lado.
+- Para gerar os PNGs de novo: instale o Node e o Playwright e rode "node render.cjs" dentro da pasta pecas
+  (ajuste as pastas de saída no começo do arquivo).
+- guia/guia.html é a fonte do PDF do guia de marca (as imagens ficam nas pastas do kit).

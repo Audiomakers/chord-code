@@ -37,7 +37,7 @@ private:
     double sr { 44100.0 };
     int pattern {};
     std::array<Voice, maxLines * 2> voices {};   // two per line: the new hit and the one fading out
-    std::array<int64_t, 8> bassStarts {};
-    std::array<int, 8> bassNotes {};
+    std::array<int64_t, 16> bassStarts {};   // up to ccp::maxChords
+    std::array<int, 16> bassNotes {};
     int bassCount {};
 };

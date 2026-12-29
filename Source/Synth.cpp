@@ -60,6 +60,20 @@ void Synth::allNotesOff() {
     sets.allNotesOff();
 }
 
+void Synth::panic() {
+    for (auto& v : voices) v.active = false;
+    sets.panic();
+    for (auto& b : chorusBuf) std::fill(b.begin(), b.end(), 0.0f);
+    for (auto& b : delayBuf) std::fill(b.begin(), b.end(), 0.0f);
+    std::fill(preBuf.begin(), preBuf.end(), 0.0f);
+    for (auto& b : fdn.buf) std::fill(b.begin(), b.end(), 0.0f);
+    for (auto& b : fdn.ap) std::fill(b.begin(), b.end(), 0.0f);
+    for (auto& d : fdn.damp) d = 0.0f;
+    delayTone[0] = delayTone[1] = 0.0f; crushHold[0] = crushHold[1] = 0.0f; crushCount = 0;
+    for (int c = 0; c < 2; ++c) { toneL[c] = toneH[c] = hpPrev[c] = hpState[c] = hp2State[c] = 0.0f; }
+    limiterEnv = 0.0f;
+}
+
 int Synth::activeVoices() const {
     int n = 0;
     for (const auto& v : voices) n += v.active ? 1 : 0;

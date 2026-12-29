@@ -1,4 +1,4 @@
-# Chord Code 1.4.0
+# Chord Code 2.0.0
 
 Plugin de harmonia da Audio Makers desenvolvido em C++20 e JUCE 8.
 
@@ -11,17 +11,24 @@ Plugin de harmonia da Audio Makers desenvolvido em C++20 e JUCE 8.
   `Program Files/Audio Makers/Chord Code`, com atalhos e desinstalador;
 - o pacote macOS instala VST3 e AU em `/Library/Audio/Plug-Ins`.
 
-## Recursos principais
+## Recursos principais (2.0)
 
-- progressões de 2, 4 ou 8 acordes;
-- locks individuais e variações por acorde;
-- voicings padrão, fechado, aberto e invertido;
-- ritmos Reto, Humanize, Strum e Arpejo;
-- exportação e arraste de MIDI;
-- sincronização com o BPM do host;
-- preview interno com síntese e samples incorporados;
-- histórico e memória antirrepetição;
+- loop de 2, 4 ou 8 compassos com até 16 acordes, cada um com início e duração próprios;
+- motor por gênero (17 estilos): cada estilo tem caminhos de acordes, ritmo harmônico
+  (quantos acordes cabem no loop), transições (ii-V no Jazz, R&B e Neo Soul), groove e swing;
+- knobs de níveis fixos: MOVIMENTO, COMPLEXIDADE, TENSÃO, RIQUEZA e HUMANIZAR;
+- piano roll com faixa de acordes: arrastar a divisa entre acordes, editar notas, travar,
+  trocar só um acorde, dividir, remover, gravar do teclado MIDI;
+- inspetor do acorde: forma (Fechado, Aberto, Drop 2, Spread), inversão, oitava e TROCAR POR;
+- MIDI OUT para a DAW e SYNC com a timeline do host (posição em ppq);
+- camadas Tudo / Acordes / Baixo no play, no MIDI OUT e na exportação;
+- exportação e arraste de MIDI e WAV;
+- faixa de ajuda embaixo da janela: explica o controle sob o mouse (sem popups);
+- histórico, memória antirrepetição e sessões da 1.x migradas;
 - licença pelo e-mail da compra, verificada na primeira abertura.
+
+Observação: no Logic, instrumentos AU não mandam MIDI para outras faixas (use o WAV ou o
+arraste do MIDI). No Ableton, escolha o Chord Code em "MIDI From" na faixa de destino.
 
 ## Licença
 
@@ -73,7 +80,7 @@ O build gera:
 
 - `Chord Code.vst3`;
 - `Chord Code.component`;
-- `Chord Code 1.4.0 macOS.pkg`.
+- `Chord Code 2.0.0 macOS.pkg`.
 
 ## GitHub Actions
 

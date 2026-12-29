@@ -4,8 +4,8 @@
 #include "AMUI.h"
 
 namespace ChordCodeTheme {
-constexpr int designWidth = 1536;
-constexpr int designHeight = 875;
+constexpr int designWidth = 1600;   // 2.0 layout (v3)
+constexpr int designHeight = 990;
 
 constexpr juce::uint32 background = 0xff0b0d11;
 constexpr juce::uint32 backgroundTop = 0xff0e1116;
