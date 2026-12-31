@@ -1,0 +1,43 @@
+:root {
+  /* Chord Code 2.0: cores tiradas do código do plugin */
+  --cc-background: #0B0D11; /* Fundo */
+  --cc-background-top: #0E1116; /* Fundo topo */
+  --cc-header-glow: #1B130C; /* Brilho do cabeçalho */
+  --cc-panel: #0F1217; /* Painel */
+  --cc-panel-line: #1C2029; /* Borda do painel */
+  --cc-surface: #12151B; /* Superfície */
+  --cc-surface-raised: #181C24; /* Superfície elevada */
+  --cc-surface-hover: #1F242E; /* Hover */
+  --cc-field: #141820; /* Campo */
+  --cc-field-line: #232834; /* Borda do campo */
+  --cc-segmented: #0D1015; /* Seletor */
+  --cc-segmented-on: #222834; /* Seletor ativo */
+  --cc-border: #262B36; /* Borda */
+  --cc-border-quiet: #1C2028; /* Borda suave */
+  --cc-border-strong: #343A47; /* Borda forte */
+  --cc-orange: #FF5A0A; /* Laranja Chord */
+  --cc-orange-brand: #FF7A12; /* Laranja Marca */
+  --cc-orange-light: #FF8C3A; /* Laranja Claro */
+  --cc-amber: #FFB23D; /* Âmbar */
+  --cc-tonic: #FF7A12; /* Tônica */
+  --cc-subdominant: #E6B26A; /* Subdominante */
+  --cc-dominant: #FF5470; /* Dominante */
+  --cc-text-primary: #F2F4F8; /* Texto principal */
+  --cc-ink: #D6DBE4; /* Tinta */
+  --cc-text-secondary: #9AA3B2; /* Texto secundário */
+  --cc-text-quiet: #5F6878; /* Texto apagado */
+  --cc-success: #3DDC84; /* Verde ao vivo */
+  --cc-record: #FF3B3B; /* Vermelho gravar */
+  --cc-update: #FFD23A; /* Amarelo atualização */
+  --cc-danger: #FF6B5E; /* Erro */
+  --cc-roll-white-row: #11141B; /* Linha branca do piano roll */
+  --cc-roll-black-row: #0C0F14; /* Linha preta do piano roll */
+  --cc-roll-keys: #C9CDD6; /* Teclas brancas */
+  --cc-roll-black-key: #1A1D24; /* Teclas pretas */
+  --cc-hero-text: #FFF4EA; /* Texto do GERAR */
+  --cc-icon-ink: #160904; /* Barras do ícone */
+  --cc-gradiente-destaque: linear-gradient(45deg, #FF5A0A 0%, #FF9D3B 85%, #FF8C3A 100%);
+  --cc-brilho-cabecalho: radial-gradient(circle 530px at 50% -110px, #1B130C, #0B0D11);
+  --cc-fonte: 'Inter', system-ui, sans-serif;
+  --cc-raio-painel: 16px; --cc-raio-controle: 10px; --cc-raio-gerar: 12px;
+}
