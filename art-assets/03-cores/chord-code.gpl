@@ -1,0 +1,40 @@
+GIMP Palette
+Name: Chord Code 2.0
+Columns: 6
+#
+ 11  13  17	Fundo
+ 14  17  22	Fundo topo
+ 27  19  12	Brilho do cabeçalho
+ 15  18  23	Painel
+ 28  32  41	Borda do painel
+ 18  21  27	Superfície
+ 24  28  36	Superfície elevada
+ 31  36  46	Hover
+ 20  24  32	Campo
+ 35  40  52	Borda do campo
+ 13  16  21	Seletor
+ 34  40  52	Seletor ativo
+ 38  43  54	Borda
+ 28  32  40	Borda suave
+ 52  58  71	Borda forte
+255  90  10	Laranja Chord
+255 122  18	Laranja Marca
+255 140  58	Laranja Claro
+255 178  61	Âmbar
+255 122  18	Tônica
+230 178 106	Subdominante
+255  84 112	Dominante
+242 244 248	Texto principal
+214 219 228	Tinta
+154 163 178	Texto secundário
+ 95 104 120	Texto apagado
+ 61 220 132	Verde ao vivo
+255  59  59	Vermelho gravar
+255 210  58	Amarelo atualização
+255 107  94	Erro
+ 17  20  27	Linha branca do piano roll
+ 12  15  20	Linha preta do piano roll
+201 205 214	Teclas brancas
+ 26  29  36	Teclas pretas
+255 244 234	Texto do GERAR
+ 22   9   4	Barras do ícone

@@ -1,0 +1,130 @@
+[
+ {
+  "n": 1,
+  "nome": "Logo",
+  "x": 24,
+  "y": 14,
+  "w": 170,
+  "h": 40
+ },
+ {
+  "n": 2,
+  "nome": "Abas ACORDES | FX",
+  "x": 226,
+  "y": 14,
+  "w": 176,
+  "h": 40
+ },
+ {
+  "n": 3,
+  "nome": "Contexto: Tom, Escala, Estilo, Vibe",
+  "x": 414,
+  "y": 14,
+  "w": 568,
+  "h": 40
+ },
+ {
+  "n": 4,
+  "nome": "Batida, Teclado MIDI, Histórico",
+  "x": 996,
+  "y": 14,
+  "w": 136,
+  "h": 40
+ },
+ {
+  "n": 5,
+  "nome": "LINK",
+  "x": 1146,
+  "y": 14,
+  "w": 92,
+  "h": 40
+ },
+ {
+  "n": 6,
+  "nome": "SYNC com a DAW",
+  "x": 1246,
+  "y": 14,
+  "w": 152,
+  "h": 40
+ },
+ {
+  "n": 7,
+  "nome": "MIDI OUT",
+  "x": 1406,
+  "y": 14,
+  "w": 122,
+  "h": 40
+ },
+ {
+  "n": 8,
+  "nome": "Configurações",
+  "x": 1536,
+  "y": 14,
+  "w": 40,
+  "h": 40
+ },
+ {
+  "n": 9,
+  "nome": "Título + Compassos 2|4|8 + Camada",
+  "x": 50,
+  "y": 100,
+  "w": 1124,
+  "h": 44
+ },
+ {
+  "n": 10,
+  "nome": "Faixa de acordes",
+  "x": 50,
+  "y": 178,
+  "w": 1124,
+  "h": 62
+ },
+ {
+  "n": 11,
+  "nome": "Piano roll",
+  "x": 50,
+  "y": 246,
+  "w": 1124,
+  "h": 340
+ },
+ {
+  "n": 12,
+  "nome": "Transporte: Play, Stop, Posição, Faixa-resumo, Master",
+  "x": 44,
+  "y": 598,
+  "w": 1136,
+  "h": 80
+ },
+ {
+  "n": 13,
+  "nome": "Inspetor do acorde",
+  "x": 1216,
+  "y": 84,
+  "w": 360,
+  "h": 600
+ },
+ {
+  "n": 14,
+  "nome": "5 knobs de geração",
+  "x": 24,
+  "y": 700,
+  "w": 1176,
+  "h": 236
+ },
+ {
+  "n": 15,
+  "nome": "Ações: Variação, Aleatório, GERAR, MIDI, WAV",
+  "x": 1216,
+  "y": 700,
+  "w": 360,
+  "h": 236
+ },
+ {
+  "n": 16,
+  "nome": "Faixa de ajuda",
+  "x": 24,
+  "y": 948,
+  "w": 1552,
+  "h": 30
+ }
+]

@@ -1,0 +1,130 @@
+{
+  "gerado_por": "motor real do Chord Code 2.0 (Source/Core), semente 20261231",
+  "unidade_tempo": "tempos (4 por compasso)",
+  "notas": "numeros MIDI (60 = C4 / Dó central)",
+  "progressoes": [
+    {
+      "id": "pop-maior-4", "estilo": "POP", "vibe": "ESPERANÇOSO", "tom": "C", "escala": "MAIOR", "compassos": 4,
+      "acordes": [
+        { "nome": "Cmaj7", "grau": "I", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 4.00, "transicao": false, "notas": [48, 55, 64, 71] },
+        { "nome": "Amadd9", "grau": "vi", "funcao": "TÔNICA", "inicio": 4.00, "duracao": 4.00, "transicao": false, "notas": [45, 60, 64, 71] },
+        { "nome": "F6", "grau": "IV", "funcao": "SUBDOMINANTE", "inicio": 8.00, "duracao": 4.00, "transicao": false, "notas": [41, 62, 69, 72] },
+        { "nome": "Gadd9", "grau": "V", "funcao": "DOMINANTE", "inicio": 12.00, "duracao": 3.00, "transicao": false, "notas": [43, 62, 69, 71] },
+        { "nome": "Bm7b5", "grau": "vii°", "funcao": "DOMINANTE", "inicio": 15.00, "duracao": 1.00, "transicao": true, "notas": [47, 62, 65, 69] }
+      ]
+    },
+    {
+      "id": "trap-sombrio-4", "estilo": "TRAP", "vibe": "SOMBRIO", "tom": "A", "escala": "MENOR NATURAL", "compassos": 4,
+      "acordes": [
+        { "nome": "Am", "grau": "i", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 4.00, "transicao": false, "notas": [45, 64, 69, 72] },
+        { "nome": "Dsus2", "grau": "IV", "funcao": "SUBDOMINANTE", "inicio": 4.00, "duracao": 4.00, "transicao": false, "notas": [50, 64, 69, 74] },
+        { "nome": "Fsus2", "grau": "VI", "funcao": "SUBDOMINANTE", "inicio": 8.00, "duracao": 6.00, "transicao": false, "notas": [41, 65, 67, 72] },
+        { "nome": "Esus2", "grau": "V", "funcao": "DOMINANTE", "inicio": 14.00, "duracao": 2.00, "transicao": true, "notas": [40, 64, 66, 71] }
+      ]
+    },
+    {
+      "id": "rnb-romantico-4", "estilo": "R&B", "vibe": "ROMÂNTICO", "tom": "F", "escala": "MENOR NATURAL", "compassos": 4,
+      "acordes": [
+        { "nome": "Fm9", "grau": "i", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 2.00, "transicao": false, "notas": [41, 56, 63, 67] },
+        { "nome": "D#m7", "grau": "bvii", "funcao": "DOMINANTE", "inicio": 2.00, "duracao": 1.00, "transicao": true, "notas": [39, 54, 61, 70] },
+        { "nome": "G#7", "grau": "bIII", "funcao": "DOMINANTE", "inicio": 3.00, "duracao": 1.00, "transicao": true, "notas": [44, 54, 63, 72] },
+        { "nome": "C#maj7", "grau": "VI", "funcao": "SUBDOMINANTE", "inicio": 4.00, "duracao": 4.00, "transicao": false, "notas": [49, 56, 65, 72] },
+        { "nome": "Gm7b5", "grau": "ii°", "funcao": "SUBDOMINANTE", "inicio": 8.00, "duracao": 4.00, "transicao": false, "notas": [43, 58, 65, 73] },
+        { "nome": "C9", "grau": "V", "funcao": "DOMINANTE", "inicio": 12.00, "duracao": 2.00, "transicao": false, "notas": [48, 58, 64, 74] },
+        { "nome": "Gm7b5", "grau": "ii°", "funcao": "SUBDOMINANTE", "inicio": 14.00, "duracao": 1.00, "transicao": true, "notas": [43, 58, 65, 73] },
+        { "nome": "C7sus4", "grau": "V", "funcao": "DOMINANTE", "inicio": 15.00, "duracao": 1.00, "transicao": true, "notas": [48, 55, 65, 70] }
+      ]
+    },
+    {
+      "id": "jazz-nostalgico-4", "estilo": "JAZZ", "vibe": "NOSTÁLGICO", "tom": "F", "escala": "MAIOR", "compassos": 4,
+      "acordes": [
+        { "nome": "F11", "grau": "I", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 3.00, "transicao": false, "notas": [41, 57, 64, 67, 70] },
+        { "nome": "A9", "grau": "III", "funcao": "DOMINANTE", "inicio": 3.00, "duracao": 1.00, "transicao": true, "notas": [45, 61, 67, 71] },
+        { "nome": "D13", "grau": "VI", "funcao": "TÔNICA", "inicio": 4.00, "duracao": 2.00, "transicao": false, "notas": [50, 60, 64, 66, 71] },
+        { "nome": "Am7", "grau": "iii", "funcao": "TÔNICA", "inicio": 6.00, "duracao": 1.00, "transicao": true, "notas": [45, 64, 67, 72] },
+        { "nome": "D13", "grau": "VI", "funcao": "TÔNICA", "inicio": 7.00, "duracao": 1.00, "transicao": true, "notas": [50, 60, 64, 66, 71] },
+        { "nome": "Gm9", "grau": "ii", "funcao": "SUBDOMINANTE", "inicio": 8.00, "duracao": 2.00, "transicao": false, "notas": [43, 58, 65, 69] },
+        { "nome": "Dm6/9", "grau": "vi", "funcao": "TÔNICA", "inicio": 10.00, "duracao": 1.00, "transicao": true, "notas": [50, 59, 65, 69, 76] },
+        { "nome": "G9", "grau": "II", "funcao": "DOMINANTE", "inicio": 11.00, "duracao": 1.00, "transicao": true, "notas": [43, 59, 65, 69] },
+        { "nome": "C7", "grau": "V", "funcao": "DOMINANTE", "inicio": 12.00, "duracao": 3.00, "transicao": false, "notas": [48, 55, 64, 70] },
+        { "nome": "Edim7", "grau": "vii°", "funcao": "DOMINANTE", "inicio": 15.00, "duracao": 1.00, "transicao": true, "notas": [52, 61, 67, 70] }
+      ]
+    },
+    {
+      "id": "house-divertido-4", "estilo": "HOUSE", "vibe": "DIVERTIDO", "tom": "D", "escala": "MENOR NATURAL", "compassos": 4,
+      "acordes": [
+        { "nome": "Dm9", "grau": "i", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 4.00, "transicao": false, "notas": [50, 65, 72, 76] },
+        { "nome": "Csus4", "grau": "VII", "funcao": "DOMINANTE", "inicio": 4.00, "duracao": 2.00, "transicao": false, "notas": [48, 67, 72, 77] },
+        { "nome": "C7", "grau": "VII", "funcao": "DOMINANTE", "inicio": 6.00, "duracao": 2.00, "transicao": false, "notas": [48, 67, 70, 76] },
+        { "nome": "A#", "grau": "VI", "funcao": "SUBDOMINANTE", "inicio": 8.00, "duracao": 4.00, "transicao": false, "notas": [46, 65, 70, 74] },
+        { "nome": "C7", "grau": "VII", "funcao": "DOMINANTE", "inicio": 12.00, "duracao": 4.00, "transicao": false, "notas": [48, 67, 70, 76] }
+      ]
+    },
+    {
+      "id": "lofi-melancolico-4", "estilo": "LO-FI", "vibe": "MELANCÓLICO", "tom": "E", "escala": "DÓRICA", "compassos": 4,
+      "acordes": [
+        { "nome": "Em7", "grau": "i", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 3.00, "transicao": false, "notas": [40, 55, 62, 71] },
+        { "nome": "Cdim7", "grau": "bvi°", "funcao": "DOMINANTE", "inicio": 3.00, "duracao": 1.00, "transicao": true, "notas": [36, 54, 63, 69] },
+        { "nome": "C#m7b5", "grau": "vi°", "funcao": "SUBDOMINANTE", "inicio": 4.00, "duracao": 4.00, "transicao": false, "notas": [37, 55, 64, 71] },
+        { "nome": "F#m7b5", "grau": "ii°", "funcao": "DOMINANTE", "inicio": 8.00, "duracao": 4.00, "transicao": false, "notas": [42, 57, 64, 72] },
+        { "nome": "B9", "grau": "V", "funcao": "DOMINANTE", "inicio": 12.00, "duracao": 3.00, "transicao": false, "notas": [47, 57, 63, 73] },
+        { "nome": "D#dim7", "grau": "vii°", "funcao": "DOMINANTE", "inicio": 15.00, "duracao": 1.00, "transicao": true, "notas": [51, 60, 66, 69] }
+      ]
+    },
+    {
+      "id": "funk-br-4", "estilo": "FUNK BRASILEIRO", "vibe": "AGRESSIVO", "tom": "G", "escala": "MENOR NATURAL", "compassos": 4,
+      "acordes": [
+        { "nome": "Gm", "grau": "i", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 4.00, "transicao": false, "notas": [43, 58, 62, 67] },
+        { "nome": "D#7", "grau": "VI", "funcao": "SUBDOMINANTE", "inicio": 4.00, "duracao": 4.00, "transicao": false, "notas": [39, 58, 61, 67] },
+        { "nome": "F", "grau": "VII", "funcao": "DOMINANTE", "inicio": 8.00, "duracao": 4.00, "transicao": false, "notas": [41, 60, 65, 69] },
+        { "nome": "Gm", "grau": "i", "funcao": "TÔNICA", "inicio": 12.00, "duracao": 2.00, "transicao": false, "notas": [43, 58, 62, 67] },
+        { "nome": "D7", "grau": "V", "funcao": "DOMINANTE", "inicio": 14.00, "duracao": 2.00, "transicao": true, "notas": [50, 57, 60, 66] }
+      ]
+    },
+    {
+      "id": "cinematic-epico-8", "estilo": "CINEMATIC", "vibe": "ÉPICO", "tom": "D", "escala": "MENOR NATURAL", "compassos": 8,
+      "acordes": [
+        { "nome": "Dmadd9", "grau": "i", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 4.00, "transicao": false, "notas": [50, 57, 65, 76] },
+        { "nome": "Cadd9", "grau": "VII", "funcao": "DOMINANTE", "inicio": 4.00, "duracao": 4.00, "transicao": false, "notas": [48, 55, 64, 74] },
+        { "nome": "A#sus4", "grau": "VI", "funcao": "SUBDOMINANTE", "inicio": 8.00, "duracao": 2.00, "transicao": false, "notas": [46, 58, 65, 75] },
+        { "nome": "A#add9", "grau": "VI", "funcao": "SUBDOMINANTE", "inicio": 10.00, "duracao": 2.00, "transicao": false, "notas": [46, 53, 62, 72] },
+        { "nome": "Amadd9", "grau": "v", "funcao": "DOMINANTE", "inicio": 12.00, "duracao": 2.00, "transicao": false, "notas": [45, 52, 60, 71] },
+        { "nome": "Fadd9", "grau": "III", "funcao": "TÔNICA", "inicio": 14.00, "duracao": 2.00, "transicao": false, "notas": [41, 57, 67, 72] },
+        { "nome": "Dm7", "grau": "i", "funcao": "TÔNICA", "inicio": 16.00, "duracao": 4.00, "transicao": false, "notas": [38, 57, 65, 72] },
+        { "nome": "A#maj7", "grau": "VI", "funcao": "SUBDOMINANTE", "inicio": 20.00, "duracao": 2.00, "transicao": false, "notas": [46, 57, 65, 74] },
+        { "nome": "Gmadd9", "grau": "iv", "funcao": "SUBDOMINANTE", "inicio": 22.00, "duracao": 2.00, "transicao": false, "notas": [43, 58, 69, 74] },
+        { "nome": "F", "grau": "III", "funcao": "TÔNICA", "inicio": 24.00, "duracao": 4.00, "transicao": false, "notas": [41, 60, 69, 77] },
+        { "nome": "C6", "grau": "VII", "funcao": "DOMINANTE", "inicio": 28.00, "duracao": 3.00, "transicao": false, "notas": [48, 57, 67, 76] },
+        { "nome": "Asus4", "grau": "V", "funcao": "DOMINANTE", "inicio": 31.00, "duracao": 1.00, "transicao": true, "notas": [45, 57, 64, 74] }
+      ]
+    },
+    {
+      "id": "neosoul-emocional-8", "estilo": "NEO SOUL", "vibe": "EMOCIONAL", "tom": "D#", "escala": "MAIOR", "compassos": 8,
+      "acordes": [
+        { "nome": "G#6/9", "grau": "IV", "funcao": "SUBDOMINANTE", "inicio": 0.00, "duracao": 3.00, "transicao": false, "notas": [44, 53, 60, 70] },
+        { "nome": "D#13", "grau": "I", "funcao": "TÔNICA", "inicio": 3.00, "duracao": 1.00, "transicao": true, "notas": [51, 61, 65, 67, 72] },
+        { "nome": "G#m11", "grau": "iv", "funcao": "SUBDOMINANTE", "inicio": 4.00, "duracao": 3.00, "transicao": false, "notas": [44, 59, 66, 70, 73] },
+        { "nome": "F#dim7", "grau": "biii°", "funcao": "DOMINANTE", "inicio": 7.00, "duracao": 1.00, "transicao": true, "notas": [42, 57, 63, 72] },
+        { "nome": "Gm7", "grau": "iii", "funcao": "TÔNICA", "inicio": 8.00, "duracao": 4.00, "transicao": false, "notas": [43, 58, 65, 74] },
+        { "nome": "Cm6/9", "grau": "vi", "funcao": "TÔNICA", "inicio": 12.00, "duracao": 3.00, "transicao": false, "notas": [48, 57, 63, 67, 74] },
+        { "nome": "D#13", "grau": "I", "funcao": "TÔNICA", "inicio": 15.00, "duracao": 1.00, "transicao": true, "notas": [51, 61, 67, 72, 77] },
+        { "nome": "G#maj9", "grau": "IV", "funcao": "SUBDOMINANTE", "inicio": 16.00, "duracao": 2.00, "transicao": false, "notas": [44, 60, 70, 79] },
+        { "nome": "A#9", "grau": "V", "funcao": "DOMINANTE", "inicio": 18.00, "duracao": 2.00, "transicao": false, "notas": [46, 62, 72, 80] },
+        { "nome": "G#m9", "grau": "iv", "funcao": "SUBDOMINANTE", "inicio": 20.00, "duracao": 3.00, "transicao": false, "notas": [44, 66, 71, 82] },
+        { "nome": "D13", "grau": "VII", "funcao": "DOMINANTE", "inicio": 23.00, "duracao": 1.00, "transicao": true, "notas": [50, 66, 72, 76, 83] },
+        { "nome": "Gm6/9", "grau": "iii", "funcao": "TÔNICA", "inicio": 24.00, "duracao": 3.00, "transicao": false, "notas": [43, 64, 70, 81] },
+        { "nome": "Bdim7", "grau": "bvi°", "funcao": "DOMINANTE", "inicio": 27.00, "duracao": 1.00, "transicao": true, "notas": [47, 65, 74, 80] },
+        { "nome": "CmMaj7", "grau": "vi", "funcao": "TÔNICA", "inicio": 28.00, "duracao": 2.00, "transicao": false, "notas": [48, 63, 71, 79] },
+        { "nome": "D#9", "grau": "I", "funcao": "DOMINANTE", "inicio": 30.00, "duracao": 2.00, "transicao": true, "notas": [51, 61, 67, 77] }
+      ]
+    },
+    {
+      "id": "padrao-2", "estilo": "PADRÃO", "vibe": "PADRÃO", "tom": "C", "escala": "MENOR NATURAL", "compassos": 2,
+      "acordes": [
+        { "nome": "Cm9", "grau": "i", "funcao": "TÔNICA", "inicio": 0.00, "duracao": 2.00, "transicao": false, "notas": [48, 63, 70, 74] },
+        { "nome": "D#", "grau": "III", "funcao": "TÔNICA", "inicio": 2.00, "duracao": 2.00, "transicao": true, "notas": [51, 67, 70, 75] },
+        { "nome": "G#", "grau": "VI", "funcao": "SUBDOMINANTE", "inicio": 4.00, "duracao": 4.00, "transicao": false, "notas": [44, 63, 68, 72] }
+      ]
+    }
+  ]
+}

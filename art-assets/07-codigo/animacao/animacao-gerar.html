@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Chord Code · animação GERAR → loop tocando</title>
+<!--
+  Cena pronta pra vídeo, desenhada com as mesmas medidas e cores do plugin (ver ../../CONTEXTO.md).
+  Abre no navegador e toca sozinha. Pra exportar quadro a quadro: node render.cjs (ver LEIA.md desta pasta).
+
+  Parâmetros na URL:
+    ?prog=rnb-romantico-4   qual progressão de ../dados/progressoes-exemplo.json
+    &formato=16x9 | 9x16 | 1x1
+    &bpm=92                 velocidade do cursor de play
+    &dur=12                 duração total da cena em segundos
+    &auto=0                 não toca sozinha (o render.cjs chama window.render(t))
+-->
+<style>
+  @font-face { font-family: Inter; font-weight: 400; src: url(../../04-tipografia/Inter/Inter-Regular.otf); }
+  @font-face { font-family: Inter; font-weight: 600; src: url(../../04-tipografia/Inter/Inter-SemiBold.otf); }
+  @font-face { font-family: Inter; font-weight: 700; src: url(../../04-tipografia/Inter/Inter-Bold.otf); }
+  html, body { margin: 0; background: #0B0D11; overflow: hidden; }
+  #stage { position: relative; transform-origin: 0 0; font-family: Inter, sans-serif; }
+  svg text { font-family: Inter, sans-serif; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>
+const Q = new URLSearchParams(location.search);
+const FORMATS = { '16x9': [1920, 1080], '9x16': [1080, 1920], '1x1': [1080, 1080] };
+const [VW, VH] = FORMATS[Q.get('formato') || '16x9'];
+const BPM = +(Q.get('bpm') || 92), DUR = +(Q.get('dur') || 12);
+const C = { bg: '#0B0D11', panel: '#0F1217', panelLine: '#1C2029', text: '#F2F4F8', ink: '#D6DBE4', sec: '#9AA3B2', quiet: '#5F6878',
+            orange: '#FF5A0A', brand: '#FF7A12', light: '#FF8C3A' };
+const FUNC = { 'TÔNICA': '#FF7A12', 'SUBDOMINANTE': '#E6B26A', 'DOMINANTE': '#FF5470' };
+const ease = x => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+const easeBack = x => { x = Math.min(1, Math.max(0, x)); const c = 1.6; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const isBlack = n => [1, 3, 6, 8, 10].includes(n % 12);
+
+let PROG = null;
+const stage = document.getElementById('stage');
+stage.style.width = VW + 'px'; stage.style.height = VH + 'px';
+function fit() { const s = Math.min(innerWidth / VW, innerHeight / VH); stage.style.transform = `scale(${s})`; }
+addEventListener('resize', fit); fit();
+
+// layout of the scene in each format: roll box + GERAR button
+function layout() {
+  if (VW > VH) return { roll: [148, 300, 1624, 560], gerar: [798, 900, 324, 92], logo: [148, 120], title: [148, 210], big: 1 };
+  if (VW === VH) return { roll: [60, 320, 960, 520], gerar: [378, 900, 324, 92], logo: [60, 110], title: [60, 200], big: 0.9 };
+  return { roll: [40, 560, 1000, 760], gerar: [298, 1440, 484, 124], logo: [60, 220], title: [60, 330], big: 1.2 };
+}
+
+function rollSvg(t, W, H, tGen, tPlay) {
+  const keysW = 54, laneTop = 26, laneH = 60, rollTop = 94;
+  const L = PROG.compassos * 4;
+  const notes = PROG.acordes.flatMap(c => c.notas);
+  let lo = Math.max(12, Math.min(...notes) - 4), hi = Math.min(115, Math.max(...notes) + 4);
+  while (hi - lo < 36) { if (hi < 115) hi++; if (hi - lo < 36 && lo > 12) lo--; }
+  const rowH = (H - rollTop) / (hi - lo + 1);
+  const xOf = b => keysW + b / L * (W - keysW), yOf = n => rollTop + (hi - n) * rowH;
+  const play = t >= tPlay ? ((t - tPlay) * BPM / 60) % L : -1;
+  const active = play < 0 ? -1 : PROG.acordes.findIndex(c => c.inicio <= play && play < c.inicio + c.duracao);
+  let s = `<rect width="${W}" height="${H}" fill="${C.panel}"/>`;
+  for (let n = lo; n <= hi; n++) {
+    s += `<rect x="${keysW}" y="${yOf(n)}" width="${W - keysW}" height="${rowH}" fill="${isBlack(n) ? '#0C0F14' : '#11141B'}"/>`;
+    if (n % 12 === 0) s += `<rect x="${keysW}" y="${yOf(n) + rowH - 1}" width="${W - keysW}" height="1" fill="#20242D"/>`;
+  }
+  s += `<rect x="0" y="${rollTop}" width="${keysW - 6}" height="${H - rollTop}" rx="3" fill="#C9CDD6"/>`;
+  for (let n = lo; n <= hi; n++) {
+    const y = yOf(n);
+    const lit = active >= 0 && PROG.acordes[active].notas.includes(n);   // keys of the chord that is playing light up
+    if (lit && !isBlack(n)) s += `<rect x="0" y="${y}" width="${keysW - 6}" height="${rowH}" fill="${FUNC[PROG.acordes[active].funcao]}"/>`;
+    if (isBlack(n)) s += `<rect x="0" y="${y + 1}" width="28" height="${rowH - 2}" rx="2" fill="${lit ? FUNC[PROG.acordes[active].funcao] : '#1A1D24'}"/>`;
+    if (n % 12 === 0 || n % 12 === 5) s += `<rect x="0" y="${y + rowH - 1}" width="${keysW - 6}" height="1" fill="#8D929C"/>`;
+    if (n % 12 === 0) s += `<text x="${keysW - 8}" y="${y + rowH / 2 + 3.5}" font-size="9.5" font-weight="600" fill="#4A505C" text-anchor="end">C${n / 12 - 1}</text>`;
+  }
+  for (let b = 0; b <= L; b++) {
+    const x = xOf(b), bar = b % 4 === 0;
+    s += `<rect x="${x}" y="${rollTop}" width="1" height="${H - rollTop}" fill="#fff" fill-opacity="${bar ? 0.08 : 0.03}"/>`;
+    s += `<rect x="${x}" y="${bar ? 0 : 14}" width="1" height="${bar ? 24 : 10}" fill="${bar ? '#2E3440' : '#262B36'}"/>`;
+    if (bar && b < L) s += `<text x="${x + 6}" y="12.5" font-size="12" font-weight="600" fill="${C.sec}">${b / 4 + 1}</text>`;
+  }
+  PROG.acordes.forEach((c, i) => {
+    const k = ease((t - tGen - i * 0.11) / 0.45);           // each chord appears after the previous one
+    if (k <= 0) return;
+    const col = FUNC[c.funcao], on = i === active;
+    const x0 = xOf(c.inicio) + 2, x1 = xOf(c.inicio + c.duracao) - 3, w = Math.max(3, (x1 - x0) * k);
+    c.notas.forEach(n => {
+      if (n < lo || n > hi) return;
+      const y = yOf(n) + 1;
+      if (on) s += `<rect x="${x0 - 2}" y="${y - 2}" width="${w + 4}" height="${rowH + 2}" rx="4" fill="${col}" fill-opacity="0.3"/>`;
+      s += `<rect x="${x0}" y="${y}" width="${w}" height="${Math.max(3, rowH - 2)}" rx="3" fill="${col}" fill-opacity="${on ? 1 : 0.68}"/>`;
+    });
+  });
+  PROG.acordes.forEach((c, i) => {
+    const k = easeBack((t - tGen - i * 0.11) / 0.5);
+    if (k <= 0) return;
+    const col = FUNC[c.funcao], on = i === active;
+    const bx = xOf(c.inicio) + 2, bw = Math.max(6, xOf(c.inicio + c.duracao) - xOf(c.inicio) - 4), by = laneTop + 2 + (1 - k) * 18;
+    const size = bw < 64 ? 14 : 18;
+    s += `<g opacity="${Math.min(1, k)}"><clipPath id="c${i}"><rect x="${bx}" y="${by}" width="${bw}" height="56" rx="10"/></clipPath>`;
+    s += `<rect x="${bx}" y="${by}" width="${bw}" height="56" rx="10" fill="#151922"/>`;
+    if (on) s += `<rect x="${bx}" y="${by}" width="${bw}" height="56" rx="10" fill="${col}" fill-opacity="0.16"/>`;
+    s += `<rect x="${bx + 0.5}" y="${by + 0.5}" width="${bw - 1}" height="55" rx="10" fill="none" stroke="${on ? col : '#232834'}" stroke-width="${on ? 1.5 : 1}"/>`;
+    s += `<rect x="${bx}" y="${by}" width="3" height="56" fill="${col}" clip-path="url(#c${i})"/>`;
+    s += `<text x="${bx + 12}" y="${by + 24.5}" font-size="${size}" font-weight="600" fill="${C.text}" textLength="${Math.min(bw - 22, c.nome.length * size * 0.62)}" lengthAdjust="spacingAndGlyphs">${c.nome}</text>`;
+    s += `<text x="${bx + 12}" y="${by + 42.5}" font-size="12" font-weight="600" fill="${col}">${c.grau}</text></g>`;
+  });
+  if (play >= 0) {
+    const x = xOf(play);
+    s += `<rect x="${x - 1}" y="8" width="2" height="${H - 8}" fill="#fff" fill-opacity="0.88"/><path d="M${x - 7},0 L${x + 7},0 L${x},9 Z" fill="#fff" fill-opacity="0.88"/>`;
+  }
+  return { svg: s, active };
+}
+
+function gerarSvg(w, h, pressed, glow) {
+  return `<svg width="${w}" height="${h}" viewBox="0 0 324 92" style="overflow:visible">
+    <defs><linearGradient id="ac" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#FF5A0A"/><stop offset=".85" stop-color="#FF9D3B"/><stop offset="1" stop-color="#FF8C3A"/></linearGradient>
+    <filter id="gl" x="-50%" y="-80%" width="200%" height="260%"><feGaussianBlur stdDeviation="18"/></filter></defs>
+    <rect x="10" y="14" width="304" height="72" rx="14" fill="#FF5A0A" opacity="${glow}" filter="url(#gl)"/>
+    <rect width="324" height="92" rx="12" fill="url(#ac)"/>
+    ${pressed ? '<rect width="324" height="92" rx="12" fill="#000" fill-opacity=".1"/>' : ''}
+    <g transform="translate(111,36) scale(.8333)" fill="none" stroke="#FFF4EA" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.5 3.5l1.7 5.1a2 2 0 0 0 1.2 1.2l5.1 1.7-5.1 1.7a2 2 0 0 0-1.2 1.2l-1.7 5.1-1.7-5.1a2 2 0 0 0-1.2-1.2L2.5 11.5l5.1-1.7a2 2 0 0 0 1.2-1.2z" fill="#FFF4EA"/><path d="M19 3v4M21 5h-4"/></g>
+    <text x="141" y="54" font-size="22" font-weight="600" letter-spacing="1.76" fill="#FFF4EA">GERAR</text></svg>`;
+}
+
+// ---- the scene: everything is a function of t (seconds), so the render is frame exact
+window.render = function (t) {
+  const Lo = layout(), [rx, ry, rw, rh] = Lo.roll, [gx, gy, gw, gh] = Lo.gerar;
+  const tClick = 1.6, tGen = 1.9, tPlay = tGen + PROG.acordes.length * 0.11 + 0.5;
+  const intro = ease(t / 0.8);
+  const pressed = t >= tClick && t < tClick + 0.14;
+  const gScale = (t < 0.5 ? 0 : easeBack((t - 0.5) / 0.6)) * (pressed ? 0.96 : 1);
+  const ripple = t >= tClick ? ease((t - tClick) / 0.7) : 0;
+  const r = rollSvg(t, 1124, rh / rw * 1124, tGen, tPlay);
+  const now = r.active >= 0 ? PROG.acordes[r.active] : null;
+  const rollIn = ease((t - tGen + 0.3) / 0.5);
+  stage.innerHTML = `
+  <div style="position:absolute;inset:0;background:radial-gradient(circle ${VW * 0.45}px at 50% -${VH * 0.1}px, #1B130C, #0B0D11);opacity:${intro}"></div>
+  <div style="position:absolute;left:${Lo.logo[0]}px;top:${Lo.logo[1]}px;display:flex;align-items:center;gap:${18 * Lo.big}px;opacity:${intro};transform:translateY(${(1 - intro) * 20}px)">
+    <svg width="${64 * Lo.big}" height="${64 * Lo.big}" viewBox="0 0 38 38"><defs><linearGradient id="lg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#FF5A0A"/><stop offset=".85" stop-color="#FF9D3B"/><stop offset="1" stop-color="#FF8C3A"/></linearGradient></defs>
+      <rect width="38" height="38" rx="10" fill="url(#lg)"/>${[[8, 14, 10], [14.5, 9, 20], [21, 12, 14], [27.5, 7, 24]].map(([x, y, h], i) => {
+        const pulse = now ? 1 + 0.18 * Math.sin((t - tPlay) * BPM / 60 * Math.PI * 2 + i) : 1;
+        const hh = h * pulse; return `<rect x="${x}" y="${19 - hh / 2 + (y + h / 2 - 19)}" width="3.5" height="${hh}" rx="1.75" fill="#160904"/>`; }).join('')}</svg>
+    <div style="font-weight:700;font-size:${52 * Lo.big}px;letter-spacing:-0.5px;color:${C.text}">CHORD <span style="color:${C.brand}">CODE</span></div></div>
+  <div style="position:absolute;left:${Lo.title[0]}px;top:${Lo.title[1]}px;font-weight:600;font-size:${15 * Lo.big}px;letter-spacing:${1.2 * Lo.big}px;color:${C.quiet};opacity:${intro}">
+    ${PROG.acordes.length} ACORDES · ${PROG.compassos} COMPASSOS · ${PROG.estilo} · ${PROG.tom} ${PROG.escala}</div>
+  <div style="position:absolute;left:${rx - 16}px;top:${ry - 16}px;width:${rw + 32}px;height:${rh + 32}px;border-radius:16px;background:${C.panel};border:1px solid ${C.panelLine};box-sizing:border-box;opacity:${rollIn};transform:translateY(${(1 - rollIn) * 30}px)"></div>
+  <svg style="position:absolute;left:${rx}px;top:${ry}px;opacity:${rollIn};transform:translateY(${(1 - rollIn) * 30}px)" width="${rw}" height="${rh}" viewBox="0 0 1124 ${rh / rw * 1124}">${r.svg}</svg>
+  <div style="position:absolute;left:${gx}px;top:${gy}px;transform:scale(${gScale});transform-origin:50% 50%">${gerarSvg(gw, gh, pressed, 0.35 + 0.4 * (1 - ripple))}</div>
+  ${ripple > 0 && ripple < 1 ? `<div style="position:absolute;left:${gx + gw / 2 - 300 * ripple}px;top:${gy + gh / 2 - 300 * ripple}px;width:${600 * ripple}px;height:${600 * ripple}px;border-radius:50%;border:2px solid ${C.brand};opacity:${1 - ripple}"></div>` : ''}
+  ${now ? `<div style="position:absolute;right:${VW - rx - rw}px;top:${Lo.title[1] - 40 * Lo.big}px;text-align:right">
+      <div style="font-weight:700;font-size:${64 * Lo.big}px;color:${C.text};line-height:1">${now.nome}</div>
+      <div style="display:inline-block;margin-top:10px;padding:6px 14px;border-radius:8px;background:${FUNC[now.funcao]}26;color:${FUNC[now.funcao]};font-weight:600;font-size:${18 * Lo.big}px">${now.grau} · ${now.funcao.charAt(0) + now.funcao.slice(1).toLowerCase()}</div></div>` : ''}`;
+};
+
+fetch('../dados/progressoes-exemplo.json').then(r => r.json()).then(d => {
+  PROG = d.progressoes.find(p => p.id === (Q.get('prog') || 'rnb-romantico-4')) || d.progressoes[0];
+  window.ready = true;
+  if (Q.get('auto') !== '0') { const t0 = performance.now(); const loop = () => { render(((performance.now() - t0) / 1000) % DUR); requestAnimationFrame(loop); }; loop(); }
+  else render(0);
+});
+</script>
+</body>
+</html>
